@@ -1,0 +1,22 @@
+@inherits LayoutComponentBase
+@using MudBlazor
+
+<MudThemeProvider />
+<MudPopoverProvider />
+<MudDialogProvider />
+<MudSnackbarProvider />
+
+<MudLayout>
+    <MudAppBar Elevation="1">
+        <MudIconButton Icon="Icons.Material.Filled.Description" Variant="Variant.Text" Color="Color.Inherit" Size="Size.Large" />
+        <MudText Typo="Typo.h5" Class="ml-3">Word Analyzer</MudText>
+        <MudSpacer />
+        <MudIconButton Icon="Icons.Material.Filled.Help" Variant="Variant.Text" Color="Color.Inherit" />
+    </MudAppBar>
+    
+    <MudMainContent>
+        <MudContainer MaxWidth="MaxWidth.Large" Class="my-4">
+            @Body
+        </MudContainer>
+    </MudMainContent>
+</MudLayout>

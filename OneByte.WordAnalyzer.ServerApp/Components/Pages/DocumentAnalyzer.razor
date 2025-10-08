@@ -1,0 +1,750 @@
+@page "/"
+@using OneByte.WordAnalyzer.Services
+@using OneByte.WordAnalyzer.Domain
+@using Microsoft.AspNetCore.Components.Forms
+@using MudBlazor
+@inject WordAnalyzerService WordAnalyzerService
+@inject IJSRuntime JSRuntime
+@inject ISnackbar Snackbar
+@rendermode InteractiveServer
+@layout Components.Layout.MudMainLayout
+
+<PageTitle>Analyseur de Documents Word</PageTitle>
+
+<MudCard Elevation="4">
+    <MudCardHeader>
+        <CardHeaderContent>
+            <MudText Typo="Typo.h4" Color="Color.Primary">
+                <MudIcon Icon="Icons.Material.Filled.Description" Class="mr-2"/>
+                Analyseur de Documents Word
+            </MudText>
+        </CardHeaderContent>
+    </MudCardHeader>
+    
+    <MudCardContent>
+        @if (!isProcessing && string.IsNullOrEmpty(errorMessage) && reportBytes == null)
+        {
+            <MudGrid Spacing="3">
+                <MudItem xs="12" md="6">
+                    <MudCard>
+                        <MudCardContent>
+                            <MudText Typo="Typo.h6" GutterBottom="true">
+                                Document à analyser <MudChip T="string" Size="Size.Small" Color="Color.Error" Text="*" />
+                            </MudText>
+                            
+                            <MudFileUpload T="IBrowserFile" Accept=".docx,.doc" FilesChanged="OnInputFileChanged" MaximumFileCount="1">
+                                <ActivatorContent>
+                                    <MudPaper Height="100px" 
+                                              Outlined="true" 
+                                              Class="d-flex flex-column justify-center align-center mud-width-full mud-height-full relative overflow-hidden"
+                                              Style="@(inputFile != null ? "border-color: var(--mud-palette-success);" : "")">
+                                        @if (inputFile == null)
+                                        {
+                                            <MudIcon Icon="Icons.Material.Filled.CloudUpload" Size="Size.Large" Color="Color.Secondary" />
+                                            <MudText Typo="Typo.body2">Cliquez ou glissez votre document ici</MudText>
+                                            <MudText Typo="Typo.caption">Formats : .docx, .doc (max 10 MB)</MudText>
+                                        }
+                                        else
+                                        {
+                                            <MudIcon Icon="Icons.Material.Filled.Description" Size="Size.Large" Color="Color.Success" />
+                                            <MudText Typo="Typo.body2">@inputFile.Name</MudText>
+                                            <MudText Typo="Typo.caption">@FormatFileSize(inputFile.Size)</MudText>
+                                        }
+                                    </MudPaper>
+                                </ActivatorContent>
+                            </MudFileUpload>
+                        </MudCardContent>
+                    </MudCard>
+                </MudItem>
+                
+                <MudItem xs="12" md="6">
+                    <MudCard>
+                        <MudCardContent>
+                            <MudText Typo="Typo.h6" GutterBottom="true">
+                                Document modèle 
+                                <MudChip T="string" Size="Size.Small" Color="Color.Error" Text="*" />
+                            </MudText>
+                            
+                            <MudFileUpload T="IBrowserFile" Accept=".docx,.doc" FilesChanged="OnModelFileChanged" MaximumFileCount="1">
+                                <ActivatorContent>
+                                    <MudPaper Height="100px" 
+                                              Outlined="true" 
+                                              Class="d-flex flex-column justify-center align-center mud-width-full mud-height-full relative overflow-hidden"
+                                              Style="@(modelFile != null ? "border-color: var(--mud-palette-success);" : "")">
+                                        @if (modelFile == null)
+                                        {
+                                            <MudIcon Icon="Icons.Material.Filled.CloudUpload" Size="Size.Large" Color="Color.Secondary" />
+                                            <MudText Typo="Typo.body2">Document de référence requis</MudText>
+                                            <MudText Typo="Typo.caption">Définit les règles d'analyse</MudText>
+                                        }
+                                        else
+                                        {
+                                            <MudIcon Icon="Icons.Material.Filled.Description" Size="Size.Large" Color="Color.Success" />
+                                            <MudText Typo="Typo.body2">@modelFile.Name</MudText>
+                                            <MudText Typo="Typo.caption">@FormatFileSize(modelFile.Size)</MudText>
+                                        }
+                                    </MudPaper>
+                                </ActivatorContent>
+                            </MudFileUpload>
+                        </MudCardContent>
+                    </MudCard>
+                </MudItem>
+                
+                <MudItem xs="12">
+                    <MudGrid Justify="Justify.SpaceBetween" AlignItems="Center">
+                        <MudItem>
+                            <MudButton Variant="Variant.Filled" 
+                                       Color="Color.Primary" 
+                                       Size="Size.Large"
+                                       StartIcon="Icons.Material.Filled.PlayArrow"
+                                       OnClick="ProcessDocument"
+                                       Disabled="@(inputFile == null || modelFile == null || isProcessing)">
+                                @if (isProcessing)
+                                {
+                                    <MudProgressCircular Size="Size.Small" Class="mr-2" />
+                                    <text>Traitement en cours...</text>
+                                }
+                                else
+                                {
+                                    <text>Analyser le document</text>
+                                }
+                            </MudButton>
+                        </MudItem>
+                    </MudGrid>
+                </MudItem>
+                @*
+                <MudItem xs="12">
+                    <MudAlert Severity="Severity.Info" Variant="Variant.Outlined">
+                        <MudText Typo="Typo.h6">Comment ça marche :</MudText>
+                        <ol class="mt-2">
+                            <li>Sélectionnez le document Word que vous souhaitez analyser</li>
+                            <li>Optionnellement, choisissez un document modèle pour définir les règles de mise en forme</li>
+                            <li>Cliquez sur "Analyser le document" pour démarrer l'analyse</li>
+                            <li>Consultez les anomalies détectées par les règles et par l'IA</li>
+                            <li>Téléchargez le rapport généré avec les corrections suggérées</li>
+                        </ol>
+                        
+                        <MudDivider Class="my-3" />
+                        
+                        <MudAlert Severity="Severity.Success" Variant="Variant.Outlined" Dense="true">
+                            <div class="d-flex align-items-center">
+                                <MudIcon Icon="Icons.Material.Filled.Psychology" Class="mr-2" />
+                                <div>
+                                    <MudText Typo="Typo.subtitle2" Class="mb-1">
+                                        <strong>Nouveau : Analyse par Intelligence Artificielle</strong>
+                                    </MudText>
+                                    <MudText Typo="Typo.caption">
+                                        En plus des règles de mise en forme, l'IA analyse automatiquement :
+                                        cohérence, style, terminologie, ton, répétitions, clarté, structure, grammaire avancée et logique.
+                                    </MudText>
+                                </div>
+                            </div>
+                        </MudAlert>
+                    </MudAlert>
+                </MudItem>
+                *@
+                <MudItem xs="12">
+                    <MudAlert Severity="Severity.Info" Variant="Variant.Outlined">
+                        <MudText Typo="Typo.h6">Fonctionnement :</MudText>
+                        <ol class="mt-2">
+                            <li><strong>Document à analyser</strong> : Le fichier Word que vous voulez vérifier</li>
+                            <li><strong>Document modèle</strong> : Le fichier Word de référence qui définit les règles de mise en forme</li>
+                            <li>L'analyse détecte automatiquement les écarts entre votre document et le modèle</li>
+                            <li>Les placeholders [VARIABLE] dans le modèle sont ignorés (normaux à remplacer)</li>
+                        </ol>
+                    </MudAlert>
+                </MudItem>
+            </MudGrid>
+        }
+
+        @if (isProcessing)
+        {
+            <MudGrid Justify="Justify.Center">
+                <MudItem xs="12" Class="text-center">
+                    <MudProgressCircular Size="Size.Large" Color="Color.Primary" />
+                    <MudText Typo="Typo.h5" Class="mt-4">Analyse en cours...</MudText>
+                    <MudText Typo="Typo.body1" Color="Color.Secondary">
+                        Veuillez patienter pendant que nous analysons votre document.
+                    </MudText>
+                </MudItem>
+            </MudGrid>
+        }
+
+        @if (!string.IsNullOrEmpty(errorMessage))
+        {
+            <MudAlert Severity="Severity.Error" Variant="Variant.Filled" CloseIcon="true" CloseIconClicked="ResetForm">
+                <MudText Typo="Typo.h6">Erreur</MudText>
+                <MudText>@errorMessage</MudText>
+            </MudAlert>
+        }
+
+        @if (reportBytes != null)
+        {
+            <MudGrid Spacing="3">
+                <MudItem xs="12">
+                    <MudAlert Severity="Severity.Success" Variant="Variant.Filled">
+                        <MudText Typo="Typo.h6">
+                            <MudIcon Icon="Icons.Material.Filled.CheckCircle" Class="mr-2" />
+                            Analyse terminée avec succès !
+                        </MudText>
+                        <MudText Class="mt-2">
+                            Le rapport de corrections a été généré. Vous pouvez maintenant le télécharger et consulter les anomalies détectées.
+                        </MudText>
+                        
+                        <MudGrid Class="mt-3" Spacing="2">
+                            <MudItem>
+                                <MudButton Variant="Variant.Filled" 
+                                           Color="Color.Success"
+                                           StartIcon="Icons.Material.Filled.Download"
+                                           OnClick="DownloadReport" Disabled="true">
+                                    Télécharger le rapport (.docx)
+                                </MudButton>
+                            </MudItem>
+                            <MudItem>
+                                <MudButton Variant="Variant.Outlined" 
+                                           Color="Color.Primary"
+                                           StartIcon="Icons.Material.Filled.Add"
+                                           OnClick="ResetForm">
+                                    Analyser un autre document
+                                </MudButton>
+                            </MudItem>
+                        </MudGrid>
+                    </MudAlert>
+                </MudItem>
+
+                @if (analysisResult != null)
+                {
+                    <MudItem xs="12" md="12">
+                        <MudCard>
+                            <MudCardHeader>
+                                <CardHeaderContent>
+                                    <MudText Typo="Typo.h6">
+                                        <MudIcon Icon="Icons.Material.Filled.Analytics" Class="mr-2" />
+                                        Résumé de l'analyse
+                                    </MudText>
+                                </CardHeaderContent>
+                            </MudCardHeader>
+                            <MudCardContent>
+                                <MudGrid Spacing="2" Justify="Justify.Center">
+                                    <MudItem xs="6" Class="text-center">
+                                        <MudText Typo="Typo.h3" Color="Color.Primary">@analysisResult.AnalysisSummary.Total</MudText>
+                                        <MudText Typo="Typo.caption">Anomalies détectées</MudText>
+                                    </MudItem>
+                                    <MudItem xs="6" Class="text-center">
+                                        <MudText Typo="Typo.h3" Color="Color.Info">@analysisResult.AnalysisSummary.ByType.Count</MudText>
+                                        <MudText Typo="Typo.caption">Types d'anomalies</MudText>
+                                    </MudItem>
+                                </MudGrid>
+                            </MudCardContent>
+                        </MudCard>
+                    </MudItem>
+                    @*
+                    <MudItem xs="12" md="6">
+                        <MudCard>
+                            <MudCardHeader>
+                                <CardHeaderContent>
+                                    <MudText Typo="Typo.h6">
+                                        <MudIcon Icon="Icons.Material.Filled.Settings" Class="mr-2" />
+                                        Règles appliquées
+                                    </MudText>
+                                </CardHeaderContent>
+                            </MudCardHeader>
+                            <MudCardContent>
+                                <MudText Typo="Typo.caption">Police par défaut :</MudText>
+                                <MudText Typo="Typo.body1" Class="mb-2">
+                                    <strong>@(analysisResult.Rules.Defaults.FontName ?? "Non définie")</strong>
+                                </MudText>
+                                
+                                <MudText Typo="Typo.caption">Taille par défaut :</MudText>
+                                <MudText Typo="Typo.body1">
+                                    <strong>@(analysisResult.Rules.Defaults.FontSizePt?.ToString() ?? "Non définie") pt</strong>
+                                </MudText>
+                            </MudCardContent>
+                        </MudCard>
+                    </MudItem>
+                    *@
+                    @if (analysisResult.Analysis?.Anomalies != null && analysisResult.Analysis.Anomalies.Count > 0)
+                    {
+                        <MudItem xs="12">
+                            <MudCard>
+                                <MudCardHeader>
+                                    <CardHeaderContent>
+                                        <MudText Typo="Typo.h5" Color="Color.Warning">
+                                            <MudIcon Icon="Icons.Material.Filled.Warning" Class="mr-2" />
+                                            ANOMALIES DÉTECTÉES
+                                        </MudText>
+                                    </CardHeaderContent>
+                                </MudCardHeader>
+                                <MudCardContent>
+                                    @{
+                                        var groupedAnomalies = analysisResult.Analysis.Anomalies
+                                            .Where(a => a.Paragraph.HasValue)
+                                            .GroupBy(a => a.Paragraph.Value)
+                                            .OrderBy(g => g.Key);
+                                        
+                                        var noLocationAnomalies = analysisResult.Analysis.Anomalies
+                                            .Where(a => !a.Paragraph.HasValue)
+                                            .ToList();
+                                    }
+                                    
+                                    @foreach (var group in groupedAnomalies)
+                                    {
+                                        <MudExpansionPanels Class="mb-3" Elevation="2">
+                                            <MudExpansionPanel>
+                                                <TitleContent>
+                                                    <div style="display: flex; align-items: center; width: 100%;">
+                                                        <MudIcon Icon="Icons.Material.Filled.Article" Class="mr-2" />
+                                                        <MudText Typo="Typo.h6" Color="Color.Primary">
+                                                            Paragraphe @group.Key
+                                                        </MudText>
+                                                        <MudSpacer />
+                                                        <MudChip T="string" Size="Size.Small" Color="Color.Warning" Text="@group.Count().ToString()" />
+                                                    </div>
+                                                </TitleContent>
+                                                  <ChildContent>
+                                                      @* Afficher le contexte du paragraphe une seule fois *@
+                                                      @{
+                                                          // Chercher d'abord une anomalie avec contexte non vide
+                                                          var firstAnomalyWithContext = group.FirstOrDefault(a => !string.IsNullOrEmpty(a.ParagraphStart));
+                                                          // Si aucune trouvée, prendre la première anomalie même avec contexte vide
+                                                          if (firstAnomalyWithContext == null)
+                                                          {
+                                                              firstAnomalyWithContext = group.FirstOrDefault();
+                                                          }
+                                                      }
+                                                      
+                                                      @if (firstAnomalyWithContext != null)
+                                                      {
+                                                          <MudPaper Class="pa-3 mb-3" Elevation="1" Style="background-color: #f8f9fa; border-left: 4px solid #2196f3;">
+                                                              <MudText Typo="Typo.caption" Color="Color.Secondary" Class="mb-2">
+                                                                  <MudIcon Icon="Icons.Material.Filled.TextSnippet" Size="Size.Small" Class="mr-1" />
+                                                                  <strong>Contenu du paragraphe :</strong>
+                                                              </MudText>
+                                                              
+                                                              <MudText Typo="Typo.caption" Color="Color.Secondary">
+                                                                  <strong>Début :</strong>
+                                                              </MudText>
+                                                              <MudPaper Class="pa-2 mt-1 mb-2" Elevation="0" Style="background-color: #ffffff; border: 1px solid #dee2e6; border-radius: 4px;">
+                                                                  <MudText Typo="Typo.body2" Style="font-family: monospace; font-size: 0.85rem; color: #495057;">
+                                                                      @if (!string.IsNullOrEmpty(firstAnomalyWithContext.ParagraphStart))
+                                                                      {
+                                                                          <span>"@firstAnomalyWithContext.ParagraphStart"</span>
+                                                                      }
+                                                                      else
+                                                                      {
+                                                                          <span style="color: #6c757d; font-style: italic;">[Paragraphe vide ou très court]</span>
+                                                                      }
+                                                                  </MudText>
+                                                              </MudPaper>
+                                                              
+                                                              @if (!string.IsNullOrEmpty(firstAnomalyWithContext.ParagraphEnd) && firstAnomalyWithContext.ParagraphEnd != firstAnomalyWithContext.ParagraphStart)
+                                                              {
+                                                                  <MudText Typo="Typo.caption" Color="Color.Secondary">
+                                                                      <strong>Fin :</strong>
+                                                                  </MudText>
+                                                                  <MudPaper Class="pa-2 mt-1" Elevation="0" Style="background-color: #ffffff; border: 1px solid #dee2e6; border-radius: 4px;">
+                                                                      <MudText Typo="Typo.body2" Style="font-family: monospace; font-size: 0.85rem; color: #495057;">
+                                                                          "@firstAnomalyWithContext.ParagraphEnd"
+                                                                      </MudText>
+                                                                  </MudPaper>
+                                                              }
+                                                          </MudPaper>
+                                                      }
+                                                      
+                                                      @* Liste des anomalies pour ce paragraphe *@
+                                                      @foreach (var anomaly in group.OrderBy(a => a.Run ?? 0))
+                                                      {
+                                                          <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Class="mb-2">
+                                                            <div class="d-flex align-start">
+                                                                <div class="flex-grow-1">
+                                                                    <div class="d-flex align-items-center mb-2">
+                                                                        @if (anomaly is LLMAnomaly llmAnomaly)
+                                                                        {
+                                                                            <MudChip T="string" Size="Size.Small" Color="@GetLLMAnomalyColor(llmAnomaly.LLMAnomalyType)" Class="mr-2">
+                                                                                <MudIcon Icon="Icons.Material.Filled.Psychology" Size="Size.Small" Class="mr-1" />
+                                                                                @FormatLLMAnomalyType(llmAnomaly.LLMAnomalyType)
+                                                                            </MudChip>
+                                                                            <MudChip T="string" Size="Size.Small" Color="Color.Dark" Class="mr-2">
+                                                                                @llmAnomaly.ConfidenceScore%
+                                                                            </MudChip>
+                                                                        }
+                                                                        else
+                                                                        {
+                                                                            <MudChip T="string" Size="Size.Small" Color="Color.Info" Class="mr-2">
+                                                                                @FormatAnomalyTypeName(anomaly.Type)
+                                                                            </MudChip>
+                                                                        }
+                                                                        @if (anomaly.Run.HasValue)
+                                                                        {
+                                                                            <MudChip T="string" Size="Size.Small" Color="Color.Secondary">
+                                                                                Run @anomaly.Run
+                                                                            </MudChip>
+                                                                        }
+                                                                    </div>
+                                                                    
+                                                                    <MudText Typo="Typo.body1" Class="mb-2">
+                                                                        <strong>@anomaly.Message</strong>
+                                                                    </MudText>
+                                                                    
+                                                                    @if (anomaly is LLMAnomaly llmAnomalyDetails)
+                                                                    {
+                                                                        @if (!string.IsNullOrEmpty(llmAnomalyDetails.OriginalText))
+                                                                        {
+                                                                            <MudAlert Severity="Severity.Error" Dense="true" Variant="Variant.Text" Class="mb-2">
+                                                                                <MudIcon Icon="Icons.Material.Filled.ErrorOutline" Size="Size.Small" Class="mr-2" />
+                                                                                <strong>Texte problématique :</strong> "@llmAnomalyDetails.OriginalText"
+                                                                            </MudAlert>
+                                                                        }
+                                                                        
+                                                                        @if (!string.IsNullOrEmpty(llmAnomalyDetails.SuggestedText))
+                                                                        {
+                                                                            <MudAlert Severity="Severity.Success" Dense="true" Variant="Variant.Text" Class="mb-2">
+                                                                                <MudIcon Icon="Icons.Material.Filled.AutoFixHigh" Size="Size.Small" Class="mr-2" />
+                                                                                <strong>Suggestion IA :</strong> "@llmAnomalyDetails.SuggestedText"
+                                                                            </MudAlert>
+                                                                        }
+                                                                        
+                                                                        @if (!string.IsNullOrEmpty(llmAnomalyDetails.Explanation))
+                                                                        {
+                                                                            <MudExpansionPanels Elevation="0">
+                                                                                <MudExpansionPanel>
+                                                                                    <TitleContent>
+                                                                                        <div class="d-flex align-items-center">
+                                                                                            <MudIcon Icon="Icons.Material.Filled.Info" Size="Size.Small" Class="mr-2" />
+                                                                                            <MudText Typo="Typo.caption">Explication détaillée</MudText>
+                                                                                        </div>
+                                                                                    </TitleContent>
+                                                                                    <ChildContent>
+                                                                                        <MudPaper Class="pa-3 mt-2" Elevation="0" Style="background-color: #f8f9fa; border-left: 3px solid #007bff;">
+                                                                                            <MudText Typo="Typo.body2">@llmAnomalyDetails.Explanation</MudText>
+                                                                                        </MudPaper>
+                                                                                    </ChildContent>
+                                                                                </MudExpansionPanel>
+                                                                            </MudExpansionPanels>
+                                                                        }
+                                                                    }
+                                                                    else if (!string.IsNullOrEmpty(anomaly.Suggestion))
+                                                                    {
+                                                                        <MudAlert Severity="Severity.Success" Dense="true" Variant="Variant.Text" Class="mb-2">
+                                                                            <MudIcon Icon="Icons.Material.Filled.Lightbulb" Size="Size.Small" Class="mr-2" />
+                                                                            @anomaly.Suggestion
+                                                                        </MudAlert>
+                                                                    }
+                                                                    
+                                                                    @if (anomaly.Value != null)
+                                                                    {
+                                                                        <MudText Typo="Typo.caption">
+                                                                            Valeur actuelle : <code>@anomaly.Value</code>
+                                                                        </MudText>
+                                                                    }
+                                                                    
+                                                                   @*  @if (anomaly.Expected != null)
+                                                                    {
+                                                                        <MudText Typo="Typo.caption" Color="Color.Primary" Class="mt-1">
+                                                                            Valeur attendue : <code>@anomaly.Expected</code>
+                                                                        </MudText>
+                                                                    } *@
+                                                                    
+                                                                </div>
+                                                            </div>
+                                                        </MudAlert>
+                                                    }
+                                                </ChildContent>
+                                            </MudExpansionPanel>
+                                        </MudExpansionPanels>
+                                    }
+                                    
+                                    @if (noLocationAnomalies.Any())
+                                    {
+                                        <MudExpansionPanels Class="mb-3" Elevation="2">
+                                            <MudExpansionPanel>
+                                                <TitleContent>
+                                                    <div style="display: flex; align-items: center; width: 100%;">
+                                                        <MudIcon Icon="Icons.Material.Filled.Error" Class="mr-2" />
+                                                        <MudText Typo="Typo.h6" Color="Color.Error">
+                                                            Anomalies générales
+                                                        </MudText>
+                                                        <MudSpacer />
+                                                        <MudChip T="string" Size="Size.Small" Color="Color.Error" Text="@noLocationAnomalies.Count().ToString()" />
+                                                    </div>
+                                                </TitleContent>
+                                                <ChildContent>
+                                                    @foreach (var anomaly in noLocationAnomalies)
+                                                    {
+                                                        <MudAlert Severity="Severity.Error" Variant="Variant.Outlined" Class="mb-2">
+                                                            <div class="d-flex align-start">
+                                                                <div class="flex-grow-1">
+                                                                    <MudChip T="string" Size="Size.Small" Color="Color.Info" Class="mb-2">
+                                                                        @FormatAnomalyTypeName(anomaly.Type)
+                                                                    </MudChip>
+                                                                    
+                                                                    <MudText Typo="Typo.body1" Class="mb-2">
+                                                                        <strong>@anomaly.Message</strong>
+                                                                    </MudText>
+                                                                    
+                                                                    @if (!string.IsNullOrEmpty(anomaly.Suggestion))
+                                                                    {
+                                                                        <MudAlert Severity="Severity.Success" Dense="true" Variant="Variant.Text" Class="mb-2">
+                                                                            <MudIcon Icon="Icons.Material.Filled.Lightbulb" Size="Size.Small" Class="mr-2" />
+                                                                            @anomaly.Suggestion
+                                                                        </MudAlert>
+                                                                    }
+                                                                    
+                                                                    @if (!string.IsNullOrEmpty(anomaly.ExpectedText))
+                                                                    {
+                                                                        <MudText Typo="Typo.caption" Color="Color.Primary" Class="mt-1">
+                                                                            Texte attendu : <code>@anomaly.ExpectedText</code>
+                                                                        </MudText>
+                                                                    }
+                                                                </div>
+                                                            </div>
+                                                        </MudAlert>
+                                                    }
+                                                </ChildContent>
+                                            </MudExpansionPanel>
+                                        </MudExpansionPanels>
+                                    }
+                                </MudCardContent>
+                            </MudCard>
+                        </MudItem>
+                    }
+                    else if (analysisResult.Analysis != null)
+                    {
+                        <MudItem xs="12">
+                            <MudAlert Severity="Severity.Success" Variant="Variant.Filled">
+                                <MudText Typo="Typo.h6">
+                                    <MudIcon Icon="Icons.Material.Filled.CheckCircle" Class="mr-2" />
+                                    Aucune anomalie détectée
+                                </MudText>
+                                <MudText>Le document est conforme aux règles définies.</MudText>
+                            </MudAlert>
+                        </MudItem>
+                    }
+                }
+            </MudGrid>
+        }
+    </MudCardContent>
+</MudCard>
+
+@code {
+    private IBrowserFile? inputFile;
+    private IBrowserFile? modelFile;
+    private bool isProcessing = false;
+    private string? errorMessage;
+    private byte[]? reportBytes;
+    private ProcessingResult? analysisResult;
+
+    private const long MaxFileSize = 10 * 1024 * 1024; // 10 MB
+
+    private void OnInputFileChanged(IBrowserFile file)
+    {
+        inputFile = file;
+        errorMessage = null;
+        
+        if (inputFile.Size > MaxFileSize)
+        {
+            errorMessage = $"Le fichier est trop volumineux. Taille maximum autorisée : {FormatFileSize(MaxFileSize)}";
+            inputFile = null;
+            Snackbar.Add(errorMessage, Severity.Error);
+        }
+        else
+        {
+            Snackbar.Add($"Fichier sélectionné : {file.Name}", Severity.Success);
+        }
+        StateHasChanged();
+    }
+
+    private void OnModelFileChanged(IBrowserFile file)
+    {
+        modelFile = file;
+        
+        if (modelFile.Size > MaxFileSize)
+        {
+            errorMessage = $"Le fichier modèle est trop volumineux. Taille maximum autorisée : {FormatFileSize(MaxFileSize)}";
+            modelFile = null;
+            Snackbar.Add(errorMessage, Severity.Error);
+        }
+        else
+        {
+            Snackbar.Add($"Document modèle sélectionné : {file.Name}", Severity.Info);
+        }
+        StateHasChanged();
+    }
+
+    private async Task ProcessDocument()
+    {
+        if (inputFile == null) return;
+
+        isProcessing = true;
+        errorMessage = null;
+        reportBytes = null;
+        analysisResult = null;
+        StateHasChanged();
+
+        Snackbar.Add("Analyse du document en cours...", Severity.Info);
+
+        try
+        {
+            using var inputStream = inputFile.OpenReadStream(MaxFileSize);
+            Stream? modelStream = null;
+
+            if (modelFile != null)
+            {
+                modelStream = modelFile.OpenReadStream(MaxFileSize);
+            }
+
+            try
+            {
+                (reportBytes, analysisResult) = await WordAnalyzerService.ProcessDocumentAndGetReportWithResultAsync(inputStream, modelStream);
+                
+                var anomaliesCount = analysisResult?.Analysis?.Anomalies?.Count ?? 0;
+                if (anomaliesCount > 0)
+                {
+                    Snackbar.Add($"Analyse terminée : {anomaliesCount} anomalies détectées", Severity.Warning);
+                }
+                else
+                {
+                    Snackbar.Add("Analyse terminée : Aucune anomalie détectée", Severity.Success);
+                }
+                
+                StateHasChanged();
+            }
+            finally
+            {
+                modelStream?.Dispose();
+            }
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Erreur lors du traitement : {ex.Message}";
+            Snackbar.Add(errorMessage, Severity.Error);
+        }
+        finally
+        {
+            isProcessing = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task DownloadReport()
+    {
+        if (reportBytes == null) return;
+
+        var fileName = $"rapport_corrections_{DateTime.Now:yyyyMMdd_HHmmss}.docx";
+        
+        await JSRuntime.InvokeVoidAsync("downloadFile", fileName, Convert.ToBase64String(reportBytes));
+        Snackbar.Add("Téléchargement du rapport démarré", Severity.Success);
+    }
+
+    private void ResetForm()
+    {
+        inputFile = null;
+        modelFile = null;
+        isProcessing = false;
+        errorMessage = null;
+        reportBytes = null;
+        analysisResult = null;
+        Snackbar.Add("Prêt pour une nouvelle analyse", Severity.Info);
+        StateHasChanged();
+    }
+
+    private static string FormatFileSize(long bytes)
+    {
+        string[] sizes = { "B", "KB", "MB", "GB" };
+        double len = bytes;
+        int order = 0;
+        while (len >= 1024 && order < sizes.Length - 1)
+        {
+            order++;
+            len = len / 1024;
+        }
+        return $"{len:0.##} {sizes[order]}";
+    }
+
+    private static string FormatAnomalyTypeName(string type)
+    {
+        return type switch
+        {
+            "double_space" => "Doubles espaces",
+            "trailing_space" => "Espaces en fin de ligne",
+            "font_name" => "Police non conforme",
+            "font_size" => "Taille de police non conforme",
+            "line_spacing" => "Interligne non conforme",
+            "decision_pagebreak" => "Saut de page manquant (décision)",
+            "decision_uppercase" => "Majuscules manquantes (décision)",
+            "decision_bold" => "Gras manquant (décision)",
+            "decision_underline" => "Soulignement manquant (décision)",
+            "decision_font" => "Police incorrecte (décision)",
+            "decision_size" => "Taille incorrecte (décision)",
+            "decision_alignment" => "Alignement incorrect (décision)",
+            "sign_block_pagebreak" => "Saut de page manquant (signatures)",
+            "monsieur_madame_no_underline" => "Soulignement interdit (Monsieur/Madame)",
+            "text_rule_uppercase" => "Majuscules requises (règle modèle)",
+            "text_rule_align" => "Alignement incorrect (règle modèle)",
+            "text_rule_pagebreak" => "Saut de page manquant (règle modèle)",
+            "text_rule_font_name" => "Police incorrecte (règle modèle)",
+            "text_rule_font_size" => "Taille incorrecte (règle modèle)",
+            "text_rule_bold" => "Gras incorrect (règle modèle)",
+            "text_rule_underline" => "Soulignement incorrect (règle modèle)",
+            "missing_paragraph" => "Paragraphe manquant",
+            "acceptation_président_alignment" => "Alignement incorrect (acceptation président)",
+            "acceptation_président_font" => "Police incorrecte (acceptation président)",
+            "acceptation_président_size" => "Taille incorrecte (acceptation président)",
+            "acceptation_directeur_alignment" => "Alignement incorrect (acceptation directeur)",
+            "acceptation_directeur_font" => "Police incorrecte (acceptation directeur)",
+            "acceptation_directeur_size" => "Taille incorrecte (acceptation directeur)",
+            "presecdir_alignment" => "Alignement incorrect (ligne responsables)",
+            "presecdir_uppercase" => "Majuscules manquantes (ligne responsables)",
+            "presecdir_font" => "Police incorrecte (ligne responsables)",
+            "presecdir_size" => "Taille incorrecte (ligne responsables)",
+            "presecdir_underline" => "Soulignement manquant (ligne responsables)",
+            "lesadmin_alignment" => "Alignement incorrect (administrateurs)",
+            "lesadmin_uppercase" => "Majuscules manquantes (administrateurs)",
+            "lesadmin_font" => "Police incorrecte (administrateurs)",
+            "lesadmin_size" => "Taille incorrecte (administrateurs)",
+            "lesadmin_underline" => "Soulignement manquant (administrateurs)",
+            "signaturelines_alignment" => "Alignement incorrect (lignes de signature)",
+            "signaturelines_font" => "Police incorrecte (lignes de signature)",
+            "signaturelines_size" => "Taille incorrecte (lignes de signature)",
+            // "signaturelines_bold" => "Gras manquant (lignes de signature)" - SUPPRIMÉ : pas de gras requis
+            "LLM_Detected" => "Détecté par l'IA",
+            _ => type
+        };
+    }
+
+    private static string FormatLLMAnomalyType(LLMAnomalyType type)
+    {
+        return type switch
+        {
+            LLMAnomalyType.Coherence => "Cohérence",
+            LLMAnomalyType.Style => "Style d'écriture",
+            LLMAnomalyType.Terminology => "Terminologie",
+            LLMAnomalyType.Tone => "Ton et registre",
+            LLMAnomalyType.Repetition => "Répétitions",
+            LLMAnomalyType.Clarity => "Clarté",
+            LLMAnomalyType.Structure => "Structure",
+            LLMAnomalyType.AdvancedGrammar => "Grammaire avancée",
+            LLMAnomalyType.Logic => "Logique",
+            LLMAnomalyType.Improvement => "Amélioration générale",
+            _ => type.ToString()
+        };
+    }
+
+    private static Color GetLLMAnomalyColor(LLMAnomalyType type)
+    {
+        return type switch
+        {
+            LLMAnomalyType.Coherence => Color.Error,
+            LLMAnomalyType.Style => Color.Warning,
+            LLMAnomalyType.Terminology => Color.Info,
+            LLMAnomalyType.Tone => Color.Secondary,
+            LLMAnomalyType.Repetition => Color.Warning,
+            LLMAnomalyType.Clarity => Color.Error,
+            LLMAnomalyType.Structure => Color.Primary,
+            LLMAnomalyType.AdvancedGrammar => Color.Error,
+            LLMAnomalyType.Logic => Color.Dark,
+            LLMAnomalyType.Improvement => Color.Success,
+            _ => Color.Default
+        };
+    }
+}

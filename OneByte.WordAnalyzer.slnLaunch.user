@@ -1,0 +1,19 @@
+[
+  {
+    "Name": "Nouveau profil",
+    "Projects": [
+      {
+        "Path": "OneByte.WordAnalyzer.Domain\\OneByte.WordAnalyzer.Domain.csproj",
+        "Action": "Start"
+      },
+      {
+        "Path": "OneByte.WordAnalyzer.Services\\OneByte.WordAnalyzer.Services.csproj",
+        "Action": "Start"
+      },
+      {
+        "Path": "OneByte.WordAnalyzer.ServerApp\\OneByte.WordAnalyzer.ServerApp.csproj",
+        "Action": "Start"
+      }
+    ]
+  }
+]
