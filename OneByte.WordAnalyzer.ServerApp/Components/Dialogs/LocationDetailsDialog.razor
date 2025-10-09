@@ -1,0 +1,149 @@
+<MudDialog>
+    <DialogContent>
+        @if (Anomaly != null)
+        {
+            <MudContainer MaxWidth="MaxWidth.Medium">
+                
+                
+                <MudGrid Spacing="2">
+                    <MudItem xs="12">
+                        <MudAlert Severity="Severity.Info" Variant="Variant.Outlined">
+                            <MudText Typo="Typo.subtitle1">
+                                <strong>Position :</strong> Paragraphe @Anomaly.Paragraph
+                                @if (Anomaly.Run.HasValue)
+                                {
+                                    <span>, Run @Anomaly.Run</span>
+                                }
+                            </MudText>
+                            <MudText Typo="Typo.body2" Color="Color.Secondary">
+                                <strong>Type d'anomalie :</strong> @FormatAnomalyTypeName(Anomaly.Type)
+                            </MudText>
+                        </MudAlert>
+                    </MudItem>
+                    
+                    @if (!string.IsNullOrEmpty(Anomaly.ParagraphText))
+                    {
+                        <MudItem xs="12">
+                            <MudCard Elevation="2">
+                                
+                                <MudCardContent>
+                                    <MudPaper Class="pa-3" Style="background-color: var(--mud-palette-surface);">
+                                        <MudText Typo="Typo.body2" Style="font-family: monospace; white-space: pre-wrap; word-break: break-word;">
+                                            @Anomaly.ParagraphText
+                                        </MudText>
+                                    </MudPaper>
+                                </MudCardContent>
+                            </MudCard>
+                        </MudItem>
+                    }
+                    
+                    @if (!string.IsNullOrEmpty(Anomaly.RunText) && Anomaly.Run.HasValue)
+                    {
+                        <MudItem xs="12">
+                            <MudCard Elevation="2">
+                                <MudCardHeader>
+                                    <CardHeaderContent>
+                                        <MudText Typo="Typo.h6" Color="Color.Secondary">
+                                            <MudIcon Icon="Icons.Material.Filled.TextFields" Class="mr-2" />
+                                            Contenu du run @Anomaly.Run
+                                        </MudText>
+                                    </CardHeaderContent>
+                                </MudCardHeader>
+                                <MudCardContent>
+                                    <MudPaper Class="pa-3" Style="background-color: var(--mud-palette-warning-lighten);">
+                                        <MudText Typo="Typo.body2" Style="font-family: monospace; font-weight: bold;">
+                                            "@Anomaly.RunText"
+                                        </MudText>
+                                    </MudPaper>
+                                </MudCardContent>
+                            </MudCard>
+                        </MudItem>
+                    }
+                    
+                    @if (!string.IsNullOrEmpty(Anomaly.TextContext))
+                    {
+                        <MudItem xs="12">
+                            <MudCard Elevation="1">
+                                <MudCardHeader>
+                                    <CardHeaderContent>
+                                        <MudText Typo="Typo.h6" Color="Color.Info">
+                                            <MudIcon Icon="Icons.Material.Filled.Context" Class="mr-2" />
+                                            Contexte
+                                        </MudText>
+                                    </CardHeaderContent>
+                                </MudCardHeader>
+                                <MudCardContent>
+                                    <MudText Typo="Typo.caption" Style="font-style: italic;">
+                                        @Anomaly.TextContext
+                                    </MudText>
+                                </MudCardContent>
+                            </MudCard>
+                        </MudItem>
+                    }
+                </MudGrid>
+            </MudContainer>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton Color="Color.Primary" OnClick="() => MudDialog.Close()">Fermer</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] MudDialogInstance MudDialog { get; set; }
+
+    [Parameter] 
+    public Anomaly? Anomaly { get; set; }
+
+    private void Close() => MudDialog?.Cancel();
+
+    private static string FormatAnomalyTypeName(string type)
+    {
+        return type switch
+        {
+            "double_space" => "Doubles espaces",
+            "trailing_space" => "Espaces en fin de ligne",
+            "font_name" => "Police non conforme",
+            "font_size" => "Taille de police non conforme",
+            "line_spacing" => "Interligne non conforme",
+            "decision_pagebreak" => "Saut de page manquant (décision)",
+            "decision_uppercase" => "Majuscules manquantes (décision)",
+            "decision_bold" => "Gras manquant (décision)",
+            "decision_underline" => "Soulignement manquant (décision)",
+            "decision_font" => "Police incorrecte (décision)",
+            "decision_size" => "Taille incorrecte (décision)",
+            "decision_alignment" => "Alignement incorrect (décision)",
+            "sign_block_pagebreak" => "Saut de page manquant (signatures)",
+            "monsieur_madame_no_underline" => "Soulignement interdit (Monsieur/Madame)",
+            "text_rule_uppercase" => "Majuscules requises (règle modèle)",
+            "text_rule_align" => "Alignement incorrect (règle modèle)",
+            "text_rule_pagebreak" => "Saut de page manquant (règle modèle)",
+            "text_rule_font_name" => "Police incorrecte (règle modèle)",
+            "text_rule_font_size" => "Taille incorrecte (règle modèle)",
+            "text_rule_bold" => "Gras incorrect (règle modèle)",
+            "text_rule_underline" => "Soulignement incorrect (règle modèle)",
+            "missing_paragraph" => "Paragraphe manquant",
+            "acceptation_président_alignment" => "Alignement incorrect (acceptation président)",
+            "acceptation_président_font" => "Police incorrecte (acceptation président)",
+            "acceptation_président_size" => "Taille incorrecte (acceptation président)",
+            "acceptation_directeur_alignment" => "Alignement incorrect (acceptation directeur)",
+            "acceptation_directeur_font" => "Police incorrecte (acceptation directeur)",
+            "acceptation_directeur_size" => "Taille incorrecte (acceptation directeur)",
+            "presecdir_alignment" => "Alignement incorrect (ligne responsables)",
+            "presecdir_uppercase" => "Majuscules manquantes (ligne responsables)",
+            "presecdir_font" => "Police incorrecte (ligne responsables)",
+            "presecdir_size" => "Taille incorrecte (ligne responsables)",
+            "presecdir_underline" => "Soulignement manquant (ligne responsables)",
+            "lesadmin_alignment" => "Alignement incorrect (administrateurs)",
+            "lesadmin_uppercase" => "Majuscules manquantes (administrateurs)",
+            "lesadmin_font" => "Police incorrecte (administrateurs)",
+            "lesadmin_size" => "Taille incorrecte (administrateurs)",
+            "lesadmin_underline" => "Soulignement manquant (administrateurs)",
+            "signaturelines_alignment" => "Alignement incorrect (lignes de signature)",
+            "signaturelines_font" => "Police incorrecte (lignes de signature)",
+            "signaturelines_size" => "Taille incorrecte (lignes de signature)",
+            "LLM_Detected" => "Détecté par l'IA",
+            _ => type
+        };
+    }
+}

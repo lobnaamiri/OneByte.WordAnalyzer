@@ -7,13 +7,12 @@ namespace OneByte.WordAnalyzer.Services
     {
         private readonly ModelReader _modelReader;
         private readonly DocumentAnalyzer _documentAnalyzer;
-        private readonly ReportWriter _reportWriter;
+        // ReportWriter supprimé - Génération de rapport désactivée
 
         public WordAnalyzerService(DocumentAnalyzer documentAnalyzer)
         {
             _modelReader = new ModelReader();
             _documentAnalyzer = documentAnalyzer;
-            _reportWriter = new ReportWriter();
         }
 
         // Constructeur de compatibilité (déprécié)
@@ -22,7 +21,6 @@ namespace OneByte.WordAnalyzer.Services
         {
             _modelReader = new ModelReader();
             _documentAnalyzer = new DocumentAnalyzer();
-            _reportWriter = new ReportWriter();
         }
 
         public async Task<ProcessingResult> ProcessDocumentAsync(string inputFilePath, string? modelFilePath = null)
@@ -46,18 +44,13 @@ namespace OneByte.WordAnalyzer.Services
                 result.AnalysisSummary = analysis.Summary;
                 result.Analysis = analysis; // Ajouter l'analyse complète
 
-                // 3. Générer le rapport
-                var outputDir = Path.GetDirectoryName(inputFilePath) ?? Path.GetTempPath();
-                var reportPath = Path.Combine(outputDir, $"rapport_corrections_{DateTime.Now:yyyyMMdd_HHmmss}.docx");
+                // 3. Génération de rapport désactivée
+                // La génération de fichier Word de correction a été supprimée
+                result.Report = null;
 
-                _reportWriter.WriteReport(analysis, rules, reportPath);
-                result.Report = reportPath;
-
-                // 4. Exporter les anomalies en JSON
-                var anomaliesJsonPath = Path.Combine(outputDir, $"anomalies_{DateTime.Now:yyyyMMdd_HHmmss}.json");
-                var jsonContent = JsonConvert.SerializeObject(analysis, Formatting.Indented);
-                await File.WriteAllTextAsync(anomaliesJsonPath, jsonContent);
-                result.AnomaliesJson = anomaliesJsonPath;
+                // 4. Export JSON également désactivé
+                // Pas de génération de fichiers temporaires
+                result.AnomaliesJson = null;
 
                 return result;
             }
@@ -67,60 +60,10 @@ namespace OneByte.WordAnalyzer.Services
             }
         }
 
-        public async Task<(byte[] ReportBytes, ProcessingResult Result)> ProcessDocumentAndGetReportWithResultAsync(Stream inputStream, Stream? modelStream = null)
-        {
-            // Créer des fichiers temporaires
-            var tempInputPath = Path.GetTempFileName();
-            var tempModelPath = modelStream != null ? Path.GetTempFileName() : null;
+        // MÉTHODE SUPPRIMÉE - Génération de rapport désactivée
+        // La génération de fichier Word de correction n'est plus supportée
 
-            try
-            {
-                // Copier les streams vers des fichiers temporaires
-                using (var fileStream = File.Create(tempInputPath))
-                {
-                    await inputStream.CopyToAsync(fileStream);
-                }
-
-                if (modelStream != null && tempModelPath != null)
-                {
-                    using (var fileStream = File.Create(tempModelPath))
-                    {
-                        await modelStream.CopyToAsync(fileStream);
-                    }
-                }
-
-                // Traiter le document
-                var result = await ProcessDocumentAsync(tempInputPath, tempModelPath);
-
-                // Lire le rapport généré
-                if (!string.IsNullOrEmpty(result.Report) && File.Exists(result.Report))
-                {
-                    var reportBytes = await File.ReadAllBytesAsync(result.Report);
-                    
-                    // Nettoyer le fichier de rapport temporaire
-                    File.Delete(result.Report);
-                    
-                    return (reportBytes, result);
-                }
-
-                throw new InvalidOperationException("Le rapport n'a pas pu être généré.");
-            }
-            finally
-            {
-                // Nettoyer les fichiers temporaires
-                if (File.Exists(tempInputPath))
-                    File.Delete(tempInputPath);
-                
-                if (tempModelPath != null && File.Exists(tempModelPath))
-                    File.Delete(tempModelPath);
-            }
-        }
-
-        public async Task<byte[]> ProcessDocumentAndGetReportAsync(Stream inputStream, Stream? modelStream = null)
-        {
-            var (reportBytes, _) = await ProcessDocumentAndGetReportWithResultAsync(inputStream, modelStream);
-            return reportBytes;
-        }
+        // MÉTHODE SUPPRIMÉE - Génération de rapport désactivée
 
         public DocumentAnalysisRules ExtractRulesFromModel(string modelPath)
         {
@@ -140,15 +83,7 @@ namespace OneByte.WordAnalyzer.Services
 
         // Méthode GetDefaultRules() supprimée - Le fichier modèle est maintenant obligatoire
 
-        public async Task<byte[]> GetReportBytesAsync(string reportPath)
-        {
-            if (string.IsNullOrEmpty(reportPath) || !File.Exists(reportPath))
-            {
-                throw new FileNotFoundException("Le fichier de rapport n'existe pas.");
-            }
-
-            return await File.ReadAllBytesAsync(reportPath);
-        }
+        // MÉTHODE SUPPRIMÉE - Génération de rapport désactivée
 
         public async Task<string> GetAnomaliesJsonAsync(string jsonPath)
         {

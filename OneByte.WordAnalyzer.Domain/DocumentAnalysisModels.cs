@@ -77,8 +77,21 @@ namespace OneByte.WordAnalyzer.Domain
         public double? ValuePt { get; set; }
         public List<int>? AllowedPt { get; set; }
         public string? ExpectedText { get; set; }
-        public string? ParagraphStart { get; set; }
-        public string? ParagraphEnd { get; set; }
+        
+        /// <summary>
+        /// Texte complet du paragraphe concerné par l'anomalie
+        /// </summary>
+        public string? ParagraphText { get; set; }
+        
+        /// <summary>
+        /// Texte du run spécifique concerné par l'anomalie (si applicable)
+        /// </summary>
+        public string? RunText { get; set; }
+        
+        /// <summary>
+        /// Contexte textuel autour de l'anomalie (paragraphes voisins)
+        /// </summary>
+        public string? TextContext { get; set; }
     }
 
     public class AnalysisSummary

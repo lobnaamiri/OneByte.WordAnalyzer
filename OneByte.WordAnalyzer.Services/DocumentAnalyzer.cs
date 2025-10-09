@@ -117,10 +117,10 @@ namespace OneByte.WordAnalyzer.Services
                     var fontName = GetFontName(run);
                     if (allowedFonts.Count > 0 && (string.IsNullOrEmpty(fontName) || !allowedFonts.Contains(fontName)))
                     {
-                        var anomaly = CreateAnomalyWithNeighborContext(
+                        var anomaly = CreateAnomalyWithRunContext(
                             "font_name", paragraphNumber, runNumber,
                             "Police non conforme.", $"Utiliser la police {rules.Defaults.FontName}.", 
-                            text, paragraphTexts, fontName);
+                            text, runText, fontName);
                         anomaly.Allowed = allowedFonts.OrderBy(x => x).ToList();
                         anomalies.Add(anomaly);
                     }
@@ -130,10 +130,10 @@ namespace OneByte.WordAnalyzer.Services
                     var roundedSize = fontSize.HasValue ? (int)Math.Round(fontSize.Value) : (int?)null;
                     if (allowedSizes.Count > 0 && (!roundedSize.HasValue || !allowedSizes.Contains(roundedSize.Value)))
                     {
-                        var anomaly = CreateAnomalyWithNeighborContext(
+                        var anomaly = CreateAnomalyWithRunContext(
                             "font_size", paragraphNumber, runNumber,
                             "Taille de police non conforme.", $"Utiliser taille {rules.Defaults.FontSizePt} pt.", 
-                            text, paragraphTexts, fontSize);
+                            text, runText, fontSize);
                         anomaly.AllowedPt = allowedSizes.OrderBy(x => x).ToList();
                         anomalies.Add(anomaly);
                     }
@@ -715,10 +715,6 @@ namespace OneByte.WordAnalyzer.Services
         private static Anomaly CreateAnomalyWithParagraphContext(string type, int paragraphNumber, int? runNumber,
             string message, string? suggestion, string paragraphText, object? value = null, object? expected = null)
         {
-            const int maxLength = 50;
-            var start = paragraphText.Length > maxLength ? paragraphText.Substring(0, maxLength) + "..." : paragraphText;
-            var end = paragraphText.Length > maxLength ? "..." + paragraphText.Substring(paragraphText.Length - maxLength) : paragraphText;
-            
             return new Anomaly
             {
                 Type = type,
@@ -728,8 +724,25 @@ namespace OneByte.WordAnalyzer.Services
                 Suggestion = suggestion,
                 Value = value,
                 Expected = expected,
-                ParagraphStart = start,
-                ParagraphEnd = paragraphText.Length > maxLength ? end : null
+                ParagraphText = paragraphText
+            };
+        }
+        
+        // Nouvelle méthode pour créer une anomalie avec texte de run spécifique
+        private static Anomaly CreateAnomalyWithRunContext(string type, int paragraphNumber, int runNumber,
+            string message, string? suggestion, string paragraphText, string runText, object? value = null, object? expected = null)
+        {
+            return new Anomaly
+            {
+                Type = type,
+                Paragraph = paragraphNumber,
+                Run = runNumber,
+                Message = message,
+                Suggestion = suggestion,
+                Value = value,
+                Expected = expected,
+                ParagraphText = paragraphText,
+                RunText = runText
             };
         }
         
@@ -737,20 +750,20 @@ namespace OneByte.WordAnalyzer.Services
         private static Anomaly CreateAnomalyWithNeighborContext(string type, int paragraphNumber, int? runNumber,
             string message, string? suggestion, string paragraphText, List<string> allParagraphs, object? value = null, object? expected = null)
         {
-            const int maxLength = 50;
-            string contextStart = "";
-            string contextEnd = "";
+            string textContext = "";
             
             // Si le paragraphe actuel est vide ou très court, utiliser les voisins
             if (string.IsNullOrWhiteSpace(paragraphText) || paragraphText.Length < 5)
             {
+                var contextParts = new List<string>();
+                
                 // Chercher le paragraphe précédent non vide
                 for (int i = paragraphNumber - 2; i >= 0 && i >= paragraphNumber - 5; i--)
                 {
                     if (i < allParagraphs.Count && !string.IsNullOrWhiteSpace(allParagraphs[i]) && allParagraphs[i].Length > 5)
                     {
                         var prevText = allParagraphs[i];
-                        contextStart = $"...fin P{i + 1}: " + (prevText.Length > 30 ? prevText.Substring(prevText.Length - 30) : prevText);
+                        contextParts.Add($"...fin P{i + 1}: " + (prevText.Length > 30 ? prevText.Substring(prevText.Length - 30) : prevText));
                         break;
                     }
                 }
@@ -761,22 +774,12 @@ namespace OneByte.WordAnalyzer.Services
                     if (i < allParagraphs.Count && !string.IsNullOrWhiteSpace(allParagraphs[i]) && allParagraphs[i].Length > 5)
                     {
                         var nextText = allParagraphs[i];
-                        contextEnd = $"début P{i + 1}: " + (nextText.Length > 30 ? nextText.Substring(0, 30) + "..." : nextText);
+                        contextParts.Add($"début P{i + 1}: " + (nextText.Length > 30 ? nextText.Substring(0, 30) + "..." : nextText));
                         break;
                     }
                 }
                 
-                // Si aucun contexte trouvé, utiliser un message par défaut
-                if (string.IsNullOrEmpty(contextStart) && string.IsNullOrEmpty(contextEnd))
-                {
-                    contextStart = "[Paragraphe vide - aucun contexte disponible]";
-                }
-            }
-            else
-            {
-                // Paragraphe normal
-                contextStart = paragraphText.Length > maxLength ? paragraphText.Substring(0, maxLength) + "..." : paragraphText;
-                contextEnd = paragraphText.Length > maxLength ? "..." + paragraphText.Substring(paragraphText.Length - maxLength) : null;
+                textContext = contextParts.Count > 0 ? string.Join(" | ", contextParts) : "[Paragraphe vide - aucun contexte disponible]";
             }
             
             return new Anomaly
@@ -788,8 +791,8 @@ namespace OneByte.WordAnalyzer.Services
                 Suggestion = suggestion,
                 Value = value,
                 Expected = expected,
-                ParagraphStart = contextStart,
-                ParagraphEnd = contextEnd
+                ParagraphText = paragraphText,
+                TextContext = textContext
             };
         }
     }

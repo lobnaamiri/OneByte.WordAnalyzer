@@ -161,7 +161,7 @@ Réponds vite et court.";
                             ConfidenceScore = Math.Max(0, Math.Min(100, confidence)),
                             Paragraph = paragraphIndex > 0 ? paragraphIndex : null,
                             Suggestion = suggestion,
-                            ParagraphStart = originalText.Length > 50 ? originalText.Substring(0, 50) + "..." : originalText
+                            ParagraphText = originalText // Stocker le texte complet du paragraphe
                         };
 
                         anomalies.Add(anomaly);
