@@ -15,20 +15,46 @@ builder.Services.AddMudServices();
 // Ajouter le cache mémoire pour optimiser les performances LLM
 builder.Services.AddMemoryCache();
 
-// Configuration LLM optimisée pour la vitesse
-var llmConfig = new LLMConfiguration
+// Configuration multi-provider LLM optimisée (Groq recommandé !)
+var llmProviderConfig = new LLMProviderConfiguration
 {
-    BaseUrl = "http://localhost:11434",
-    ModelName = "llama3.2:3b",
-    Temperature = 0.1f, // Plus déterministe = plus rapide
-    MaxTokens = 150, // Réponses courtes
-    TimeoutSeconds = 45, // Timeout réduit
-    IsEnabled = true
+    ActiveProvider = LLMProvider.Groq, // Changez vers Groq pour des performances ultra-rapides
+    TimeoutSeconds = 30, // Plus rapide pour les services en ligne
+    GlobalTemperature = 0.1f,
+    MaxTokens = 150,
+    
+    // Configuration Groq (GRATUIT et ultra-rapide)
+    Groq = new GroqConfiguration
+    {
+        ApiKey = "", // À remplir avec votre clé Groq gratuite
+        ModelName = "llama-3.1-70b-versatile",
+        IsEnabled = true
+    },
+    
+    // Fallback vers Ollama local
+    Ollama = new OllamaConfiguration
+    {
+        BaseUrl = "http://localhost:11434",
+        ModelName = "llama3.2:3b",
+        IsEnabled = true
+    }
 };
 
-// Bind depuis appsettings si disponible, sinon utilise la config optimisée
-builder.Configuration.GetSection("LLMConfiguration").Bind(llmConfig);
-builder.Services.AddSingleton(llmConfig);
+// Bind depuis appsettings si disponible
+builder.Configuration.GetSection("LLMProviderConfiguration").Bind(llmProviderConfig);
+builder.Services.AddSingleton(llmProviderConfig);
+
+// Ajouter une configuration LLM compatible pour les anciens services
+var compatibleLlmConfig = new LLMConfiguration
+{
+    BaseUrl = llmProviderConfig.Ollama.BaseUrl,
+    ModelName = llmProviderConfig.Ollama.ModelName,
+    Temperature = llmProviderConfig.Ollama.Temperature,
+    MaxTokens = llmProviderConfig.Ollama.MaxTokens,
+    TimeoutSeconds = llmProviderConfig.TimeoutSeconds,
+    IsEnabled = llmProviderConfig.Ollama.IsEnabled
+};
+builder.Services.AddSingleton(compatibleLlmConfig);
 
 // Services HTTP pour Ollama avec timeout optimisé
 builder.Services.AddHttpClient<LLMAnalysisService>(client =>
@@ -36,9 +62,11 @@ builder.Services.AddHttpClient<LLMAnalysisService>(client =>
     client.Timeout = TimeSpan.FromSeconds(45);
 });
 
-// Add our custom services avec cache et optimisation
+// Add our custom services avec cache et multi-provider optimisé
 builder.Services.AddScoped<LLMCacheService>();
-builder.Services.AddScoped<LLMAnalysisService>();
+builder.Services.AddScoped<MultiProviderLLMService>();
+builder.Services.AddScoped<EnhancedLLMAnalysisService>();
+builder.Services.AddScoped<LLMAnalysisService>(); // Pour compatibilité
 builder.Services.AddScoped<FastLLMAnalysisService>();
 builder.Services.AddScoped<ModelRuleGeneratorService>();
 builder.Services.AddScoped<IntelligentModelAnalyzerService>();
