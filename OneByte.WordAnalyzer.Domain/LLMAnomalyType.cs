@@ -53,6 +53,46 @@ namespace OneByte.WordAnalyzer.Domain
         /// <summary>
         /// Suggestions d'amélioration générale
         /// </summary>
-        Improvement = 10
+        Improvement = 10,
+
+        /// <summary>
+        /// Problèmes d'espaces inutiles ou multiples
+        /// </summary>
+        ExtraSpaces = 11,
+
+        /// <summary>
+        /// Problèmes d'interligne détectés par rapport au modèle
+        /// </summary>
+        LineSpacing = 12,
+
+        /// <summary>
+        /// Problèmes de ponctuation et espacement
+        /// </summary>
+        PunctuationSpacing = 13,
+
+        /// <summary>
+        /// Utilisation incorrecte des crochets [] ou autres caractères spéciaux
+        /// </summary>
+        SpecialCharacters = 14,
+
+        /// <summary>
+        /// Problèmes de formatage détectés par rapport au modèle de référence
+        /// </summary>
+        ModelFormatting = 15,
+
+        /// <summary>
+        /// Incohérences dans les retours à la ligne par rapport au modèle
+        /// </summary>
+        ModelLineBreaks = 16,
+
+        /// <summary>
+        /// Paragraphe manquant par rapport au modèle de référence
+        /// </summary>
+        MissingParagraph = 17,
+
+        /// <summary>
+        /// Structure du document incomplète par rapport au modèle
+        /// </summary>
+        IncompleteStructure = 18
     }
 }

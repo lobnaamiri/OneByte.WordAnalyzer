@@ -31,6 +31,21 @@ namespace OneByte.WordAnalyzer.Domain
         public string SuggestedText { get; set; } = string.Empty;
 
         /// <summary>
+        /// Sévérité selon les règles du modèle (si applicable)
+        /// </summary>
+        public ValidationSeverity? ModelRuleSeverity { get; set; }
+
+        /// <summary>
+        /// Description de la règle du modèle appliquée (si applicable)
+        /// </summary>
+        public string? ModelRuleDescription { get; set; }
+
+        /// <summary>
+        /// Indique si cette anomalie a été détectée grâce aux règles du modèle
+        /// </summary>
+        public bool IsFromModelRule => !string.IsNullOrEmpty(ModelRuleDescription);
+
+        /// <summary>
         /// Constructeur
         /// </summary>
         public LLMAnomaly()
@@ -45,5 +60,16 @@ namespace OneByte.WordAnalyzer.Domain
         {
             return $"[LLM-{LLMAnomalyType}] {Message} (Confiance: {ConfidenceScore}%)";
         }
+    }
+
+    /// <summary>
+    /// Niveaux de sévérité pour les validations
+    /// </summary>
+    public enum ValidationSeverity
+    {
+        Low,
+        Medium,
+        High,
+        Critical
     }
 }

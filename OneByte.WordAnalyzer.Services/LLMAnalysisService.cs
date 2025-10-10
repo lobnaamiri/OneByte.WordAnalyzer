@@ -14,12 +14,15 @@ namespace OneByte.WordAnalyzer.Services
         private readonly HttpClient _httpClient;
         private readonly LLMConfiguration _configuration;
         private readonly ILogger<LLMAnalysisService> _logger;
+        private readonly LLMCacheService _cacheService;
+        private LLMValidationRules? _modelRules;
 
-        public LLMAnalysisService(HttpClient httpClient, LLMConfiguration configuration, ILogger<LLMAnalysisService> logger)
+        public LLMAnalysisService(HttpClient httpClient, LLMConfiguration configuration, ILogger<LLMAnalysisService> logger, LLMCacheService cacheService)
         {
             _httpClient = httpClient;
             _configuration = configuration;
             _logger = logger;
+            _cacheService = cacheService;
             
             _httpClient.BaseAddress = new Uri(_configuration.BaseUrl);
             _httpClient.Timeout = TimeSpan.FromSeconds(_configuration.TimeoutSeconds);
@@ -35,12 +38,26 @@ namespace OneByte.WordAnalyzer.Services
                 return new List<LLMAnomaly>();
             }
 
+            // Vérifier le cache d'abord
+            var cachedResult = _cacheService.GetCachedAnalysis(text);
+            if (cachedResult != null)
+            {
+                _logger.LogInformation("Analyse récupérée depuis le cache pour le texte: {Text}", 
+                    text.Substring(0, Math.Min(text.Length, 50)));
+                return cachedResult;
+            }
+
             try
             {
                 var prompt = BuildAnalysisPrompt(text);
                 var response = await CallOllamaAsync(prompt);
                 
-                return ParseAnalysisResponse(response, text, paragraphIndex);
+                var result = ParseAnalysisResponse(response, text, paragraphIndex);
+                
+                // Mettre en cache le résultat
+                _cacheService.CacheAnalysis(text, result);
+                
+                return result;
             }
             catch (Exception ex)
             {
@@ -70,25 +87,23 @@ namespace OneByte.WordAnalyzer.Services
         /// </summary>
         private string BuildAnalysisPrompt(string text)
         {
-            // Prompt simplifié et plus direct
-            return $@"Analyse ce texte français et trouve les problèmes :
-
+            // Prompt ultra-optimisé pour la vitesse
+            return $@"TEXTE:
 {text}
 
-Cherche : style, grammaire, répétitions, clarté.
-
-Pour chaque problème :
+TROUVE: erreurs grammaire, espaces multiples, style.
+FORMAT:
 ANOMALIE_START
-TYPE: Style|Repetition|Clarity|AdvancedGrammar
-DESCRIPTION: description courte
-ORIGINAL: texte problématique
-SUGGESTION: correction
-EXPLICATION: pourquoi
-CONFIANCE: 0-100
+TYPE: Style|Repetition|Clarity|AdvancedGrammar|ExtraSpaces
+DESCRIPTION: [court]
+ORIGINAL: [erreur]
+SUGGESTION: [fix]
+EXPLICATION: [bref]
+CONFIANCE: [0-100]
 ANOMALIE_END
 
-Si rien : AUCUNE_ANOMALIE
-Réponds vite et court.";
+Si OK: AUCUNE_ANOMALIE
+RAPIDE!";
         }
 
         /// <summary>
@@ -103,10 +118,10 @@ Réponds vite et court.";
                 Stream = false,
                 Options = new OllamaOptions
                 {
-                    Temperature = _configuration.Temperature,
-                    NumPredict = Math.Min(_configuration.MaxTokens, 200), // Limiter pour des réponses plus rapides
-                    TopK = 10, // Réduire pour accélérer
-                    TopP = 0.5f
+                    Temperature = 0.1f, // Plus déterministe = plus rapide
+                    NumPredict = 150, // Réponses encore plus courtes
+                    TopK = 5, // Encore moins d'options à considérer
+                    TopP = 0.3f // Plus focalisé
                 }
             };
 
@@ -190,6 +205,99 @@ Réponds vite et court.";
             {
                 return false;
             }
+        }
+
+        /// <summary>
+        /// Configure les règles de validation générées à partir d'un document modèle
+        /// </summary>
+        public void SetModelRules(LLMValidationRules modelRules)
+        {
+            _modelRules = modelRules;
+            _logger.LogInformation("Règles du modèle configurées. Patterns de validation : {PatternCount}", 
+                modelRules.ValidationPatterns.Count);
+        }
+
+        /// <summary>
+        /// Analyse un texte avec les règles du modèle si disponibles
+        /// </summary>
+        public async Task<List<LLMAnomaly>> AnalyzeWithModelRulesAsync(string text, int paragraphIndex = 0)
+        {
+            if (!_configuration.IsEnabled || string.IsNullOrWhiteSpace(text))
+            {
+                return new List<LLMAnomaly>();
+            }
+
+            var allAnomalies = new List<LLMAnomaly>();
+
+            try
+            {
+                // 1. Analyse standard
+                var standardAnomalies = await AnalyzeTextAsync(text, paragraphIndex);
+                allAnomalies.AddRange(standardAnomalies);
+
+                // 2. Analyse avec les règles du modèle si disponibles
+                if (_modelRules != null && _modelRules.ValidationPatterns.Any())
+                {
+                    var modelAnomalies = await AnalyzeWithSpecificRulesAsync(text, _modelRules, paragraphIndex);
+                    allAnomalies.AddRange(modelAnomalies);
+                }
+
+                return allAnomalies;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Erreur lors de l'analyse avec règles du modèle: {Text}", 
+                    text.Substring(0, Math.Min(text.Length, 100)));
+                return allAnomalies;
+            }
+        }
+
+        /// <summary>
+        /// Analyse un texte avec des règles de validation spécifiques
+        /// </summary>
+        private async Task<List<LLMAnomaly>> AnalyzeWithSpecificRulesAsync(string text, LLMValidationRules rules, int paragraphIndex)
+        {
+            var anomalies = new List<LLMAnomaly>();
+
+            foreach (var validationPattern in rules.ValidationPatterns)
+            {
+                try
+                {
+                    var prompt = $"{validationPattern.ValidationPrompt}\n\n{text}";
+                    var response = await CallOllamaAsync(prompt);
+                    
+                    var patternAnomalies = ParseAnalysisResponse(response, text, paragraphIndex);
+                    
+                    // Filtrer les anomalies pour ne garder que celles du type attendu
+                    var filteredAnomalies = patternAnomalies
+                        .Where(a => a.LLMAnomalyType == validationPattern.Type)
+                        .ToList();
+                    
+                    // Ajuster la sévérité selon les règles du modèle
+                    foreach (var anomaly in filteredAnomalies)
+                    {
+                        anomaly.ModelRuleSeverity = validationPattern.Severity;
+                        anomaly.ModelRuleDescription = validationPattern.Description;
+                    }
+                    
+                    anomalies.AddRange(filteredAnomalies);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "Erreur lors de l'analyse avec le pattern {PatternType}", 
+                        validationPattern.Type);
+                }
+            }
+
+            return anomalies;
+        }
+
+        /// <summary>
+        /// Appel direct à Ollama avec un prompt personnalisé
+        /// </summary>
+        public async Task<string> CallOllamaDirectAsync(string prompt)
+        {
+            return await CallOllamaAsync(prompt);
         }
     }
 }

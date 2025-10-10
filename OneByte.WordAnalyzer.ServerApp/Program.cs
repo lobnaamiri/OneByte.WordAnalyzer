@@ -12,16 +12,37 @@ builder.Services.AddRazorComponents()
 // Add MudBlazor services
 builder.Services.AddMudServices();
 
-// Configuration LLM
-var llmConfig = new LLMConfiguration();
+// Ajouter le cache mémoire pour optimiser les performances LLM
+builder.Services.AddMemoryCache();
+
+// Configuration LLM optimisée pour la vitesse
+var llmConfig = new LLMConfiguration
+{
+    BaseUrl = "http://localhost:11434",
+    ModelName = "llama3.2:3b",
+    Temperature = 0.1f, // Plus déterministe = plus rapide
+    MaxTokens = 150, // Réponses courtes
+    TimeoutSeconds = 45, // Timeout réduit
+    IsEnabled = true
+};
+
+// Bind depuis appsettings si disponible, sinon utilise la config optimisée
 builder.Configuration.GetSection("LLMConfiguration").Bind(llmConfig);
 builder.Services.AddSingleton(llmConfig);
 
-// Services HTTP pour Ollama
-builder.Services.AddHttpClient<LLMAnalysisService>();
+// Services HTTP pour Ollama avec timeout optimisé
+builder.Services.AddHttpClient<LLMAnalysisService>(client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(45);
+});
 
-// Add our custom services
+// Add our custom services avec cache et optimisation
+builder.Services.AddScoped<LLMCacheService>();
 builder.Services.AddScoped<LLMAnalysisService>();
+builder.Services.AddScoped<FastLLMAnalysisService>();
+builder.Services.AddScoped<ModelRuleGeneratorService>();
+builder.Services.AddScoped<IntelligentModelAnalyzerService>();
+builder.Services.AddScoped<SmartDocumentAnalysisService>();
 builder.Services.AddScoped<DocumentAnalyzer>();
 builder.Services.AddScoped<WordAnalyzerService>();
 
