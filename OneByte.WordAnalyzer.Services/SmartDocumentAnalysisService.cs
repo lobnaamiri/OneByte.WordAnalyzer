@@ -11,17 +11,26 @@ namespace OneByte.WordAnalyzer.Services
         private readonly IntelligentModelAnalyzerService _intelligentAnalyzer;
         private readonly DocumentAnalyzer _documentAnalyzer;
         private readonly LLMCacheService _cacheService;
+        private readonly MissingContentDetectorService _missingContentDetector;
+        private readonly IntelligentRulesCacheService _intelligentCache;
+        private readonly RulesInspectorService _rulesInspector;
         private readonly ILogger<SmartDocumentAnalysisService> _logger;
 
         public SmartDocumentAnalysisService(
             IntelligentModelAnalyzerService intelligentAnalyzer,
             DocumentAnalyzer documentAnalyzer,
             LLMCacheService cacheService,
+            MissingContentDetectorService missingContentDetector,
+            IntelligentRulesCacheService intelligentCache,
+            RulesInspectorService rulesInspector,
             ILogger<SmartDocumentAnalysisService> logger)
         {
             _intelligentAnalyzer = intelligentAnalyzer;
             _documentAnalyzer = documentAnalyzer;
             _cacheService = cacheService;
+            _missingContentDetector = missingContentDetector;
+            _intelligentCache = intelligentCache;
+            _rulesInspector = rulesInspector;
             _logger = logger;
         }
 
@@ -50,27 +59,31 @@ namespace OneByte.WordAnalyzer.Services
                 result.ModelTextLength = modelText.Length;
                 result.InputTextLength = inputText.Length;
 
-                // 2. Vérifier le cache pour les règles du modèle
-                var cacheKey = $"intelligent_rules_{GetDocumentHash(modelText)}";
-                var cachedRules = _cacheService.GetCachedAnalysis(cacheKey);
-                
+                // 2. Vérifier le cache optimisé pour les règles du modèle
                 IntelligentModelRules intelligentRules;
+                var cachedRules = await _intelligentCache.GetCachedRulesAsync(modelText);
                 
-                if (cachedRules != null && cachedRules.Any())
+                if (cachedRules != null)
                 {
-                    _logger.LogInformation("Règles intelligentes récupérées depuis le cache");
-                    // Note: Ici nous devrions avoir un cache spécialisé pour IntelligentModelRules
-                    // Pour l'instant, on régénère
-                    intelligentRules = await _intelligentAnalyzer.AnalyzeModelAndGenerateRulesAsync(modelText);
+                    _logger.LogInformation("Règles intelligentes récupérées depuis le cache optimisé ✨");
+                    intelligentRules = cachedRules;
+                    
+                    // Afficher un résumé des règles en cache pour debug
+                    _rulesInspector.LogRulesSummary(intelligentRules);
                 }
                 else
                 {
-                    // 3. Analyse intelligente du modèle et génération des règles
-                    _logger.LogInformation("Génération intelligente des règles à partir du modèle...");
+                    // 3. Analyse intelligente du modèle et génération des règles avec Groq
+                    _logger.LogInformation("Génération intelligente des règles à partir du modèle avec Groq...");
                     intelligentRules = await _intelligentAnalyzer.AnalyzeModelAndGenerateRulesAsync(modelText);
                     
-                    // Mettre en cache (conversion nécessaire)
-                    _cacheService.CacheAnalysis(cacheKey, new List<LLMAnomaly>(), "intelligent_rules");
+                    // Mettre en cache optimisé (mémoire + disque)
+                    await _intelligentCache.CacheRulesAsync(modelText, intelligentRules);
+                    
+                    // Afficher un rapport détaillé des règles générées pour debug
+                    _rulesInspector.LogRulesSummary(intelligentRules);
+                    
+                    _logger.LogInformation("✅ Règles générées et mises en cache avec succès !");
                 }
 
                 result.GeneratedRules = intelligentRules;
@@ -80,14 +93,24 @@ namespace OneByte.WordAnalyzer.Services
                 _logger.LogInformation("Application des règles intelligentes au document d'entrée...");
                 var detectedAnomalies = await _intelligentAnalyzer.AnalyzeDocumentWithIntelligentRulesAsync(inputText, intelligentRules);
 
-                result.DetectedAnomalies = detectedAnomalies;
+                // 5. Détection de contenu manquant par comparaison avec le modèle
+                _logger.LogInformation("Détection des contenus manquants par rapport au modèle...");
+                var missingContentAnomalies = await _missingContentDetector.DetectMissingContentAsync(modelText, inputText);
+                
+                // Fusionner toutes les anomalies détectées
+                var allAnomalies = new List<LLMAnomaly>();
+                allAnomalies.AddRange(detectedAnomalies);
+                allAnomalies.AddRange(missingContentAnomalies);
+
+                result.DetectedAnomalies = allAnomalies;
+                result.MissingContentCount = missingContentAnomalies.Count;
                 result.TotalAnalysisTime = DateTime.UtcNow - result.AnalysisStartTime;
 
-                // 5. Génération du rapport détaillé
-                result.DetailedReport = GenerateDetailedReport(intelligentRules, detectedAnomalies);
+                // 6. Génération du rapport détaillé
+                result.DetailedReport = GenerateDetailedReport(intelligentRules, allAnomalies, missingContentAnomalies.Count);
 
-                _logger.LogInformation("Analyse intelligente terminée - {AnomaliesCount} anomalies détectées en {TotalTime}ms", 
-                    detectedAnomalies.Count, result.TotalAnalysisTime.TotalMilliseconds);
+                _logger.LogInformation("Analyse intelligente terminée - {TotalAnomalies} anomalies détectées ({RegularCount} standard, {MissingCount} contenu manquant) en {TotalTime}ms", 
+                    allAnomalies.Count, detectedAnomalies.Count, missingContentAnomalies.Count, result.TotalAnalysisTime.TotalMilliseconds);
 
                 return result;
             }
@@ -124,10 +147,19 @@ namespace OneByte.WordAnalyzer.Services
                 
                 // Application rapide
                 var quickAnomalies = await ApplyQuickRulesAsync(inputText, modelText, quickRules);
+                
+                // Détection rapide de contenu manquant
+                var quickMissingContent = await _missingContentDetector.QuickMissingParagraphDetectionAsync(modelText, inputText);
+                
+                // Fusionner les anomalies rapides
+                var allQuickAnomalies = new List<LLMAnomaly>();
+                allQuickAnomalies.AddRange(quickAnomalies);
+                allQuickAnomalies.AddRange(quickMissingContent);
 
-                result.DetectedAnomalies = quickAnomalies;
+                result.DetectedAnomalies = allQuickAnomalies;
+                result.MissingContentCount = quickMissingContent.Count;
                 result.TotalAnalysisTime = DateTime.UtcNow - result.AnalysisStartTime;
-                result.QuickRulesSummary = $"Analyse rapide avec {quickRules.Count} règles critiques";
+                result.QuickRulesSummary = $"Analyse rapide avec {quickRules.Count} règles critiques + détection contenu manquant";
 
                 return result;
             }
@@ -136,6 +168,135 @@ namespace OneByte.WordAnalyzer.Services
                 _logger.LogError(ex, "Erreur lors de l'analyse rapide intelligente");
                 throw;
             }
+        }
+
+        /// <summary>
+        /// Détection spécialisée pour identifier uniquement le contenu manquant
+        /// </summary>
+        public async Task<MissingContentResult> DetectMissingContentOnlyAsync(string modelDocumentPath, string inputDocumentPath)
+        {
+            _logger.LogInformation("Détection spécialisée du contenu manquant - Modèle: {Model}, Input: {Input}", 
+                modelDocumentPath, inputDocumentPath);
+
+            try
+            {
+                var result = new MissingContentResult
+                {
+                    ModelDocumentPath = modelDocumentPath,
+                    InputDocumentPath = inputDocumentPath,
+                    AnalysisStartTime = DateTime.UtcNow
+                };
+
+                // Extraire le texte des documents
+                var modelText = await ExtractTextFromDocumentAsync(modelDocumentPath);
+                var inputText = await ExtractTextFromDocumentAsync(inputDocumentPath);
+
+                // Détection complète du contenu manquant
+                var missingContentAnomalies = await _missingContentDetector.DetectMissingContentAsync(modelText, inputText);
+                
+                result.MissingContentAnomalies = missingContentAnomalies;
+                result.TotalAnalysisTime = DateTime.UtcNow - result.AnalysisStartTime;
+                
+                // Classification du contenu manquant par sévérité
+                result.CriticalMissing = missingContentAnomalies.Where(a => a.ModelRuleSeverity == ValidationSeverity.Critical).ToList();
+                result.HighPriorityMissing = missingContentAnomalies.Where(a => a.ModelRuleSeverity == ValidationSeverity.High).ToList();
+                result.MediumPriorityMissing = missingContentAnomalies.Where(a => a.ModelRuleSeverity == ValidationSeverity.Medium).ToList();
+                
+                // Génération du rapport spécialisé
+                result.MissingContentReport = GenerateMissingContentReport(result);
+
+                _logger.LogInformation("Détection terminée - {TotalMissing} éléments manquants détectés ({Critical} critiques, {High} priorité haute) en {TotalTime}ms", 
+                    missingContentAnomalies.Count, result.CriticalMissing.Count, result.HighPriorityMissing.Count, result.TotalAnalysisTime.TotalMilliseconds);
+
+                return result;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Erreur lors de la détection de contenu manquant");
+                throw;
+            }
+        }
+
+        /// <summary>
+        /// Inspecte les règles générées par Groq pour un modèle donné
+        /// </summary>
+        public async Task<RulesInspectionReport> InspectModelRulesAsync(string modelDocumentPath)
+        {
+            _logger.LogInformation("Inspection des règles pour modèle: {Model}", modelDocumentPath);
+
+            try
+            {
+                var modelText = await ExtractTextFromDocumentAsync(modelDocumentPath);
+                
+                // Vérifier si les règles sont en cache
+                var cachedRules = await _intelligentCache.GetCachedRulesAsync(modelText);
+                
+                IntelligentModelRules rules;
+                if (cachedRules != null)
+                {
+                    _logger.LogInformation("Inspection des règles depuis le cache");
+                    rules = cachedRules;
+                }
+                else
+                {
+                    _logger.LogInformation("Génération des règles pour inspection...");
+                    rules = await _intelligentAnalyzer.AnalyzeModelAndGenerateRulesAsync(modelText);
+                    await _intelligentCache.CacheRulesAsync(modelText, rules);
+                }
+                
+                return _rulesInspector.InspectRules(rules);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Erreur lors de l'inspection des règles");
+                throw;
+            }
+        }
+
+        /// <summary>
+        /// Exporte les règles générées au format JSON
+        /// </summary>
+        public async Task<string> ExportModelRulesToJsonAsync(string modelDocumentPath, string? outputPath = null)
+        {
+            var modelText = await ExtractTextFromDocumentAsync(modelDocumentPath);
+            var rules = await _intelligentCache.GetCachedRulesAsync(modelText);
+            
+            if (rules == null)
+            {
+                rules = await _intelligentAnalyzer.AnalyzeModelAndGenerateRulesAsync(modelText);
+                await _intelligentCache.CacheRulesAsync(modelText, rules);
+            }
+            
+            outputPath ??= Path.Combine(Path.GetTempPath(), $"rules_{DateTime.Now:yyyyMMdd_HHmmss}.json");
+            await _rulesInspector.ExportRulesToJsonAsync(rules, outputPath);
+            
+            return outputPath;
+        }
+
+        /// <summary>
+        /// Obtient les statistiques de cache
+        /// </summary>
+        public async Task<CacheStatistics> GetCacheStatisticsAsync()
+        {
+            return await _intelligentCache.GetCacheStatisticsAsync();
+        }
+
+        /// <summary>
+        /// Invalide le cache pour un modèle spécifique
+        /// </summary>
+        public async Task InvalidateModelCacheAsync(string modelDocumentPath)
+        {
+            var modelText = await ExtractTextFromDocumentAsync(modelDocumentPath);
+            await _intelligentCache.InvalidateCacheAsync(modelText);
+            _logger.LogInformation("Cache invalidé pour modèle: {Model}", modelDocumentPath);
+        }
+
+        /// <summary>
+        /// Nettoie le cache ancien
+        /// </summary>
+        public async Task CleanupCacheAsync()
+        {
+            await _intelligentCache.CleanupOldCacheEntriesAsync();
         }
 
         /// <summary>
@@ -217,7 +378,6 @@ Sois TRÈS PRÉCIS et identifie TOUT ce qui diffère !";
             return tempAnalysis.FirstOrDefault()?.Explanation ?? prompt;
         }
 
-        #region Private Methods
 
         private async Task<string> ExtractTextFromDocumentAsync(string documentPath)
         {
@@ -265,18 +425,18 @@ Sois TRÈS PRÉCIS et identifie TOUT ce qui diffère !";
         {
             var quickPrompt = $@"GÉNÈRE DES RÈGLES RAPIDES ET CRITIQUES pour ce modèle :
 
-{modelText}
+                                {modelText}
 
-Identifie seulement les 5-7 règles LES PLUS IMPORTANTES :
-1. Sections absolument obligatoires
-2. Problèmes de formatage critiques  
-3. Erreurs d'espacement majeures
-4. Éléments manquants graves
+                                Identifie seulement les 5-7 règles LES PLUS IMPORTANTES :
+                                1. Sections absolument obligatoires
+                                2. Problèmes de formatage critiques  
+                                3. Erreurs d'espacement majeures
+                                4. Éléments manquants graves
 
-FORMAT SIMPLE :
-RULE: [nom court]|[description]|[gravité Critical/High]
+                                FORMAT SIMPLE :
+                                RULE: [nom court]|[description]|[gravité Critical/High]
 
-Sois CONCIS et RAPIDE !";
+                                Sois CONCIS et RAPIDE !";
 
             var response = await CallLLMThroughAnalyzerAsync(quickPrompt);
             return ParseQuickRules(response);
@@ -374,8 +534,10 @@ RAPIDE ET DIRECT !";
             return anomalies;
         }
 
-        private string GenerateDetailedReport(IntelligentModelRules rules, List<LLMAnomaly> anomalies)
+        private string GenerateDetailedReport(IntelligentModelRules rules, List<LLMAnomaly> anomalies, int missingContentCount = 0)
         {
+            var regularAnomalies = anomalies.Count - missingContentCount;
+            
             var report = $@"# RAPPORT D'ANALYSE INTELLIGENTE
 
 ## Modèle analysé
@@ -383,7 +545,12 @@ RAPIDE ET DIRECT !";
 - Sections obligatoires : {rules.StructureAnalysis.MandatorySections.Count}
 - Règles générées : {rules.AnomalyDetectionRules.Count}
 
-## Anomalies détectées : {anomalies.Count}
+## Résumé des anomalies
+- **Total détecté** : {anomalies.Count}
+- **Anomalies standard** : {regularAnomalies}
+- **Contenu manquant** : {missingContentCount}
+
+## Détail des anomalies par type
 
 ";
 
@@ -391,14 +558,104 @@ RAPIDE ET DIRECT !";
             
             foreach (var group in groupedAnomalies)
             {
-                report += $"### {group.Key} ({group.Count()} anomalies)\n";
+                var isContentMissing = group.Key == LLMAnomalyType.MissingParagraph || group.Key == LLMAnomalyType.IncompleteStructure;
+                var groupTitle = isContentMissing ? $"\u26A0\uFE0F {group.Key}" : group.Key.ToString();
+                
+                report += $"### {groupTitle} ({group.Count()} anomalies)\n";
+                
                 foreach (var anomaly in group)
                 {
-                    report += $"- **{anomaly.Message}**\n";
-                    report += $"  - Original: `{anomaly.OriginalText}`\n";
-                    report += $"  - Suggestion: `{anomaly.SuggestedText}`\n";
-                    report += $"  - Confiance: {anomaly.ConfidenceScore}%\n\n";
+                    var severity = GetSeverityIcon(anomaly.ModelRuleSeverity.Value);
+                    report += $"- {severity} **{anomaly.Message}**\n";
+                    
+                    if (!string.IsNullOrEmpty(anomaly.OriginalText))
+                        report += $"  - Original: `{TruncateText(anomaly.OriginalText, 100)}`\n";
+                    
+                    if (!string.IsNullOrEmpty(anomaly.SuggestedText))
+                        report += $"  - Suggestion: `{TruncateText(anomaly.SuggestedText, 100)}`\n";
+                    
+                    report += $"  - Confiance: {anomaly.ConfidenceScore}%";
+                    
+                    if (!string.IsNullOrEmpty(anomaly.Explanation))
+                        report += $"\n  - Explication: {anomaly.Explanation}";
+                    
+                    report += "\n\n";
                 }
+            }
+
+            return report;
+        }
+        
+        private string GetSeverityIcon(ValidationSeverity severity)
+        {
+            return severity switch
+            {
+                ValidationSeverity.Critical => "\uD83D\uDD34", // 🔴
+                ValidationSeverity.High => "\uD83D\uDFE0", // 🟠
+                ValidationSeverity.Medium => "\uD83D\uDFE1", // 🟡
+                ValidationSeverity.Low => "\uD83D\uDD35", // 🔵
+                _ => "\u26AA" // ⚪
+            };
+        }
+        
+        private string TruncateText(string text, int maxLength)
+        {
+            if (string.IsNullOrEmpty(text) || text.Length <= maxLength)
+                return text;
+            return text.Substring(0, maxLength - 3) + "...";
+        }
+        
+        private string GenerateMissingContentReport(MissingContentResult result)
+        {
+            var report = $@"# RAPPORT DE CONTENU MANQUANT
+
+## Résumé
+- **Total manquant** : {result.MissingContentAnomalies.Count} éléments
+- **Critique** 🔴 : {result.CriticalMissing.Count}
+- **Haute priorité** 🟠 : {result.HighPriorityMissing.Count}
+- **Priorité moyenne** 🟡 : {result.MediumPriorityMissing.Count}
+- **Durée d'analyse** : {result.TotalAnalysisTime.TotalMilliseconds:F0}ms
+
+";
+
+            if (result.CriticalMissing.Any())
+            {
+                report += "## 🔴 CONTENU CRITIQUE MANQUANT\n\n";
+                foreach (var anomaly in result.CriticalMissing)
+                {
+                    report += $"### {anomaly.Message}\n";
+                    report += $"- **Contenu attendu** : `{TruncateText(anomaly.OriginalText, 150)}`\n";
+                    report += $"- **Action requise** : {anomaly.SuggestedText}\n";
+                    if (!string.IsNullOrEmpty(anomaly.Explanation))
+                        report += $"- **Explication** : {anomaly.Explanation}\n";
+                    report += $"- **Confiance** : {anomaly.ConfidenceScore}%\n\n";
+                }
+            }
+
+            if (result.HighPriorityMissing.Any())
+            {
+                report += "## 🟠 CONTENU HAUTE PRIORITÉ MANQUANT\n\n";
+                foreach (var anomaly in result.HighPriorityMissing)
+                {
+                    report += $"- **{anomaly.Message}**\n";
+                    report += $"  - Suggéré : {TruncateText(anomaly.SuggestedText, 100)}\n";
+                    report += $"  - Confiance : {anomaly.ConfidenceScore}%\n\n";
+                }
+            }
+
+            if (result.MediumPriorityMissing.Any())
+            {
+                report += "## 🟡 CONTENU PRIORITÉ MOYENNE MANQUANT\n\n";
+                foreach (var anomaly in result.MediumPriorityMissing)
+                {
+                    report += $"- {anomaly.Message} (Confiance: {anomaly.ConfidenceScore}%)\n";
+                }
+                report += "\n";
+            }
+
+            if (!result.MissingContentAnomalies.Any())
+            {
+                report += "## ✅ AUCUN CONTENU MANQUANT DÉTECTÉ\n\nTous les éléments attendus du modèle sont présents dans le document d'entrée.\n";
             }
 
             return report;
@@ -432,10 +689,43 @@ RAPIDE ET DIRECT !";
             return result;
         }
 
-        #endregion
     }
 
-    #region Result Classes
+    //region Result Classes
+
+    public class MissingContentResult
+    {
+        public string ModelDocumentPath { get; set; } = string.Empty;
+        public string InputDocumentPath { get; set; } = string.Empty;
+        public DateTime AnalysisStartTime { get; set; }
+        public TimeSpan TotalAnalysisTime { get; set; }
+        
+        public List<LLMAnomaly> MissingContentAnomalies { get; set; } = new();
+        public List<LLMAnomaly> CriticalMissing { get; set; } = new();
+        public List<LLMAnomaly> HighPriorityMissing { get; set; } = new();
+        public List<LLMAnomaly> MediumPriorityMissing { get; set; } = new();
+        
+        public string MissingContentReport { get; set; } = string.Empty;
+        
+        /// <summary>
+        /// Indique si l'analyse a détecté des éléments critiques manquants
+        /// </summary>
+        public bool HasCriticalIssues => CriticalMissing.Any();
+        
+        /// <summary>
+        /// Score de complétude (0-100%) basé sur le contenu manquant
+        /// </summary>
+        public int CompletenessScore 
+        {
+            get
+            {
+                if (!MissingContentAnomalies.Any()) return 100;
+                
+                var penalty = CriticalMissing.Count * 30 + HighPriorityMissing.Count * 15 + MediumPriorityMissing.Count * 5;
+                return Math.Max(0, 100 - penalty);
+            }
+        }
+    }
 
     public class SmartAnalysisResult
     {
@@ -450,8 +740,21 @@ RAPIDE ET DIRECT !";
         
         public IntelligentModelRules? GeneratedRules { get; set; }
         public List<LLMAnomaly> DetectedAnomalies { get; set; } = new();
+        public int MissingContentCount { get; set; }
         public string DetailedReport { get; set; } = string.Empty;
         public string? QuickRulesSummary { get; set; }
+        
+        /// <summary>
+        /// Nombre d'anomalies standard (hors contenu manquant)
+        /// </summary>
+        public int StandardAnomaliesCount => DetectedAnomalies.Count - MissingContentCount;
+        
+        /// <summary>
+        /// Indique si du contenu critique est manquant
+        /// </summary>
+        public bool HasCriticalMissingContent => DetectedAnomalies.Any(a => 
+            (a.LLMAnomalyType == LLMAnomalyType.MissingParagraph || a.LLMAnomalyType == LLMAnomalyType.IncompleteStructure) &&
+            a.ModelRuleSeverity == ValidationSeverity.Critical);
     }
 
     public class DocumentComparisonResult
@@ -478,5 +781,4 @@ RAPIDE ET DIRECT !";
         public string Severity { get; set; } = string.Empty;
     }
 
-    #endregion
 }

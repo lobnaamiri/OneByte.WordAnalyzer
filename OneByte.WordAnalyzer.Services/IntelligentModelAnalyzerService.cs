@@ -10,12 +10,12 @@ namespace OneByte.WordAnalyzer.Services
     /// </summary>
     public class IntelligentModelAnalyzerService
     {
-        private readonly LLMAnalysisService _llmService;
+        private readonly MultiProviderLLMService _multiProviderLLMService;
         private readonly ILogger<IntelligentModelAnalyzerService> _logger;
 
-        public IntelligentModelAnalyzerService(LLMAnalysisService llmService, ILogger<IntelligentModelAnalyzerService> logger)
+        public IntelligentModelAnalyzerService(MultiProviderLLMService multiProviderLLMService, ILogger<IntelligentModelAnalyzerService> logger)
         {
-            _llmService = llmService;
+            _multiProviderLLMService = multiProviderLLMService;
             _logger = logger;
         }
 
@@ -127,7 +127,7 @@ RÉPONDS AU FORMAT JSON :
 
 SOIS TRÈS DÉTAILLÉ ET PRÉCIS !";
 
-            var response = await _llmService.CallOllamaDirectAsync(structurePrompt);
+            var response = await _multiProviderLLMService.GenerateAsync(structurePrompt);
             return ParseStructureAnalysis(response);
         }
 
@@ -165,7 +165,7 @@ RÈGLE_END
 
 Génère TOUTES les règles nécessaires pour valider complètement un document par rapport à ce modèle !";
 
-            var response = await _llmService.CallOllamaDirectAsync(extractionPrompt);
+            var response = await _multiProviderLLMService.GenerateAsync(extractionPrompt);
             return ParseValidationRules(response);
         }
 
@@ -216,7 +216,7 @@ ANOMALY_RULE_END
 
 Crée des règles TRÈS PRÉCISES et INTELLIGENTES !";
 
-            var response = await _llmService.CallOllamaDirectAsync(detectionPrompt);
+            var response = await _multiProviderLLMService.GenerateAsync(detectionPrompt);
             return ParseAnomalyDetectionRules(response);
         }
 
@@ -237,7 +237,7 @@ Crée des règles TRÈS PRÉCISES et INTELLIGENTES !";
                     var prompt = rule.DetectionPrompt.Replace("{INPUT_TEXT}", inputText)
                                                    .Replace("{MODEL_TEXT}", intelligentRules.ModelText);
 
-                    var response = await _llmService.CallOllamaDirectAsync(prompt);
+                    var response = await _multiProviderLLMService.GenerateAsync(prompt);
                     var anomalies = ParseIntelligentAnomalies(response, rule);
                     
                     allAnomalies.AddRange(anomalies);

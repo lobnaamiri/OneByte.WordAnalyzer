@@ -124,7 +124,6 @@ namespace OneByte.WordAnalyzer.Services
 
             _httpClient.DefaultRequestHeaders.Clear();
             _httpClient.DefaultRequestHeaders.Add("Authorization", $"Bearer {_config.Groq.ApiKey}");
-            _httpClient.DefaultRequestHeaders.Add("Content-Type", "application/json");
 
             var json = JsonSerializer.Serialize(request);
             var content = new StringContent(json, Encoding.UTF8, "application/json");

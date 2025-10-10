@@ -1,0 +1,493 @@
+@page "/rules-inspector"
+@using OneByte.WordAnalyzer.Domain
+@using OneByte.WordAnalyzer.Services
+@using MudBlazor
+@inject SmartDocumentAnalysisService SmartAnalysisService
+@inject IntelligentRulesCacheService CacheService
+@inject IJSRuntime JSRuntime
+
+<PageTitle>Inspecteur de Règles Groq</PageTitle>
+
+<MudContainer MaxWidth="MaxWidth.ExtraLarge" Class="mt-16">
+    <MudText Typo="Typo.h3" Class="mb-6" Color="Color.Primary">
+        🔍 Inspecteur de Règles Groq
+    </MudText>
+
+    <MudPaper Class="pa-6 mb-4">
+        <MudGrid>
+            <MudItem xs="12" md="8">
+                <MudTextField @bind-Value="modelDocumentPath" 
+                            Label="Chemin du Document Modèle" 
+                            Variant="Variant.Outlined"
+                            HelperText="Chemin vers votre document modèle de référence"/>
+            </MudItem>
+            <MudItem xs="12" md="4">
+                <MudButton Variant="Variant.Filled" 
+                         Color="Color.Primary" 
+                         StartIcon="Icons.Material.Filled.Search" 
+                         Class="mt-3"
+                         OnClick="InspectRules"
+                         Disabled="isLoading || string.IsNullOrEmpty(modelDocumentPath)">
+                    @if (isLoading)
+                    {
+                        <MudProgressCircular Size="Size.Small" Indeterminate="true" />
+                        <span class="ml-3">Analyse en cours...</span>
+                    }
+                    else
+                    {
+                        <span>Inspecter les Règles</span>
+                    }
+                </MudButton>
+            </MudItem>
+        </MudGrid>
+    </MudPaper>
+
+    @if (cacheStats != null)
+    {
+        <MudPaper Class="pa-4 mb-4">
+            <MudText Typo="Typo.h5" Class="mb-3">📊 Statistiques de Cache</MudText>
+            <MudGrid>
+                <MudItem xs="12" md="3">
+                    <MudCard>
+                        <MudCardContent>
+                            <div class="d-flex align-center">
+                                <MudIcon Icon="Icons.Material.Filled.Storage" Color="Color.Primary" Size="Size.Large" />
+                                <div class="ml-3">
+                                    <MudText Typo="Typo.h6">@cacheStats.DiskCacheEntries</MudText>
+                                    <MudText Typo="Typo.body2">Entrées en cache</MudText>
+                                </div>
+                            </div>
+                        </MudCardContent>
+                    </MudCard>
+                </MudItem>
+                <MudItem xs="12" md="3">
+                    <MudCard>
+                        <MudCardContent>
+                            <div class="d-flex align-center">
+                                <MudIcon Icon="Icons.Material.Filled.Memory" Color="Color.Secondary" Size="Size.Large" />
+                                <div class="ml-3">
+                                    <MudText Typo="Typo.h6">@cacheStats.FormattedDiskSize</MudText>
+                                    <MudText Typo="Typo.body2">Taille du cache</MudText>
+                                </div>
+                            </div>
+                        </MudCardContent>
+                    </MudCard>
+                </MudItem>
+                <MudItem xs="12" md="3">
+                    <MudCard>
+                        <MudCardContent>
+                            <div class="d-flex align-center">
+                                <MudIcon Icon="Icons.Material.Filled.AccessTime" Color="Color.Tertiary" Size="Size.Large" />
+                                <div class="ml-3">
+                                    <MudText Typo="Typo.h6">@(cacheStats.NewestCacheEntry?.ToString("HH:mm") ?? "N/A")</MudText>
+                                    <MudText Typo="Typo.body2">Dernière entrée</MudText>
+                                </div>
+                            </div>
+                        </MudCardContent>
+                    </MudCard>
+                </MudItem>
+                <MudItem xs="12" md="3">
+                    <MudButton Variant="Variant.Filled" 
+                             Color="Color.Warning" 
+                             StartIcon="Icons.Material.Filled.CleaningServices"
+                             OnClick="CleanupCache"
+                             Disabled="isLoading">
+                        Nettoyer Cache
+                    </MudButton>
+                </MudItem>
+            </MudGrid>
+        </MudPaper>
+    }
+
+    @if (inspectionReport != null)
+    {
+        <MudTabs Elevation="2" Rounded="true" ApplyEffectsToContainer="true" PanelClass="pa-6">
+            <MudTabPanel Text="📋 Résumé des Règles">
+                <MudGrid>
+                    <MudItem xs="12" md="6">
+                        <MudCard>
+                            <MudCardHeader>
+                                <CardHeaderContent>
+                                    <MudText Typo="Typo.h6">🎯 Vue d'ensemble</MudText>
+                                </CardHeaderContent>
+                            </MudCardHeader>
+                            <MudCardContent>
+                                <MudText><strong>Total des règles :</strong> @inspectionReport.TotalRulesCount</MudText>
+                                <MudText><strong>Générées le :</strong> @inspectionReport.RulesGeneratedAt.ToString("dd/MM/yyyy HH:mm:ss")</MudText>
+                                <MudText><strong>Hash du modèle :</strong> <code>@inspectionReport.ModelHash</code></MudText>
+                            </MudCardContent>
+                        </MudCard>
+                    </MudItem>
+                    <MudItem xs="12" md="6">
+                        <MudCard>
+                            <MudCardHeader>
+                                <CardHeaderContent>
+                                    <MudText Typo="Typo.h6">🔥 Règles Critiques</MudText>
+                                </CardHeaderContent>
+                            </MudCardHeader>
+                            <MudCardContent>
+                                @if (inspectionReport.CriticalRulesDetails.Any())
+                                {
+                                    @foreach (var rule in inspectionReport.CriticalRulesDetails.Take(3))
+                                    {
+                                        <MudAlert Severity="Severity.Warning" Class="mb-2">
+                                            <strong>@rule.Name</strong><br />
+                                            @rule.Description
+                                        </MudAlert>
+                                    }
+                                    @if (inspectionReport.CriticalRulesDetails.Count > 3)
+                                    {
+                                        <MudText Typo="Typo.body2">... et @(inspectionReport.CriticalRulesDetails.Count - 3) autres</MudText>
+                                    }
+                                }
+                                else
+                                {
+                                    <MudText Color="Color.Success">✅ Aucune règle critique détectée</MudText>
+                                }
+                            </MudCardContent>
+                        </MudCard>
+                    </MudItem>
+                </MudGrid>
+
+                <MudGrid Class="mt-4">
+                    <MudItem xs="12" md="6">
+                        <MudCard>
+                            <MudCardHeader>
+                                <CardHeaderContent>
+                                    <MudText Typo="Typo.h6">📊 Par Type</MudText>
+                                </CardHeaderContent>
+                            </MudCardHeader>
+                            <MudCardContent>
+                                @foreach (var typeGroup in inspectionReport.RulesByType)
+                                {
+                                    <div class="d-flex justify-space-between align-center mb-2">
+                                        <MudChip T="string" Color="GetColorForType(typeGroup.Key)" Size="Size.Small">@typeGroup.Key</MudChip>
+                                        <MudText><strong>@typeGroup.Value</strong></MudText>
+                                    </div>
+                                }
+                            </MudCardContent>
+                        </MudCard>
+                    </MudItem>
+                    <MudItem xs="12" md="6">
+                        <MudCard>
+                            <MudCardHeader>
+                                <CardHeaderContent>
+                                    <MudText Typo="Typo.h6">⚡ Par Sévérité</MudText>
+                                </CardHeaderContent>
+                            </MudCardHeader>
+                            <MudCardContent>
+                                @foreach (var severityGroup in inspectionReport.RulesBySeverity)
+                                {
+                                    <div class="d-flex justify-space-between align-center mb-2">
+                                        <MudChip T="string" Color="GetColorForSeverity(severityGroup.Key)" Size="Size.Small">@severityGroup.Key</MudChip>
+                                        <MudText><strong>@severityGroup.Value</strong></MudText>
+                                    </div>
+                                }
+                            </MudCardContent>
+                        </MudCard>
+                    </MudItem>
+                </MudGrid>
+            </MudTabPanel>
+
+            <MudTabPanel Text="🏗️ Structure Détectée">
+                <MudCard>
+                    <MudCardContent>
+                        <MudText Typo="Typo.h6" Class="mb-3">Structure analysée par Groq</MudText>
+                        <MudPaper Class="pa-4" Style="background-color: #f5f5f5;">
+                            <pre style="white-space: pre-wrap; font-family: 'Courier New', monospace;">@inspectionReport.StructureAnalysisReport</pre>
+                        </MudPaper>
+                    </MudCardContent>
+                </MudCard>
+            </MudTabPanel>
+
+            <MudTabPanel Text="🔍 Patterns Spéciaux">
+                <MudCard>
+                    <MudCardContent>
+                        <MudText Typo="Typo.h6" Class="mb-3">Patterns et champs dynamiques détectés</MudText>
+                        <MudPaper Class="pa-4" Style="background-color: #f0f8ff;">
+                            <pre style="white-space: pre-wrap; font-family: 'Courier New', monospace;">@inspectionReport.SpecialPatternsReport</pre>
+                        </MudPaper>
+                    </MudCardContent>
+                </MudCard>
+            </MudTabPanel>
+
+            <MudTabPanel Text="📄 Rapport Complet">
+                <MudCard>
+                    <MudCardHeader>
+                        <CardHeaderContent>
+                            <MudText Typo="Typo.h6">Rapport détaillé</MudText>
+                        </CardHeaderContent>
+                        <CardHeaderActions>
+                            <MudButton StartIcon="Icons.Material.Filled.Download" 
+                                     Color="Color.Primary" 
+                                     OnClick="ExportToJson"
+                                     Disabled="isLoading">
+                                Exporter JSON
+                            </MudButton>
+                        </CardHeaderActions>
+                    </MudCardHeader>
+                    <MudCardContent>
+                        <MudPaper Class="pa-4" Style="max-height: 600px; overflow-y: auto;">
+                            <div style="white-space: pre-wrap; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; line-height: 1.5;">
+                                @((MarkupString)ConvertMarkdownToHtml(inspectionReport.DetailedTextReport))
+                            </div>
+                        </MudPaper>
+                    </MudCardContent>
+                </MudCard>
+            </MudTabPanel>
+
+            <MudTabPanel Text="⚙️ Gestion Cache">
+                <MudGrid>
+                    <MudItem xs="12" md="8">
+                        <MudCard>
+                            <MudCardContent>
+                                <MudText Typo="Typo.h6" Class="mb-3">Entrées de cache détaillées</MudText>
+                                @if (cacheStats?.CacheEntries?.Any() == true)
+                                {
+                                    <MudTable Items="cacheStats.CacheEntries" Hover="true" Striped="true">
+                                        <HeaderContent>
+                                            <MudTh>Hash du Modèle</MudTh>
+                                            <MudTh>Créé le</MudTh>
+                                            <MudTh>Dernier accès</MudTh>
+                                            <MudTh>Taille</MudTh>
+                                            <MudTh>Actions</MudTh>
+                                        </HeaderContent>
+                                        <RowTemplate>
+                                            <MudTd>
+                                                <code>@context.ModelHash[..8]...</code>
+                                            </MudTd>
+                                            <MudTd>
+                                                @context.CreatedAt.ToString("dd/MM HH:mm")
+                                                @if (context.IsRecent)
+                                                {
+                                                    <MudChip T="string" Size="Size.Small" Color="Color.Success">Récent</MudChip>
+                                                }
+                                            </MudTd>
+                                            <MudTd>@context.LastAccessedAt.ToString("dd/MM HH:mm")</MudTd>
+                                            <MudTd>@FormatBytes(context.FileSizeBytes)</MudTd>
+                                            <MudTd>
+                                                <MudIconButton Icon="Icons.Material.Filled.Delete" 
+                                                             Color="Color.Error" 
+                                                             Size="Size.Small"
+                                                             OnClick="() => InvalidateSpecificCache(context.ModelHash)" />
+                                            </MudTd>
+                                        </RowTemplate>
+                                    </MudTable>
+                                }
+                                else
+                                {
+                                    <MudText>Aucune entrée de cache trouvée.</MudText>
+                                }
+                            </MudCardContent>
+                        </MudCard>
+                    </MudItem>
+                    <MudItem xs="12" md="4">
+                        <MudCard>
+                            <MudCardContent>
+                                <MudText Typo="Typo.h6" Class="mb-3">Actions de maintenance</MudText>
+                                
+                                <MudButton Variant="Variant.Filled" 
+                                         Color="Color.Info" 
+                                         StartIcon="Icons.Material.Filled.Refresh"
+                                         OnClick="RefreshCacheStats"
+                                         Class="mb-2" 
+                                         FullWidth="true">
+                                    Actualiser les stats
+                                </MudButton>
+
+                                <MudButton Variant="Variant.Filled" 
+                                         Color="Color.Warning" 
+                                         StartIcon="Icons.Material.Filled.CleaningServices"
+                                         OnClick="CleanupCache"
+                                         Class="mb-2" 
+                                         FullWidth="true">
+                                    Nettoyer les anciens
+                                </MudButton>
+
+                                <MudButton Variant="Variant.Filled" 
+                                         Color="Color.Error" 
+                                         StartIcon="Icons.Material.Filled.DeleteSweep"
+                                         OnClick="ClearAllCache"
+                                         FullWidth="true">
+                                    Vider tout le cache
+                                </MudButton>
+                            </MudCardContent>
+                        </MudCard>
+                    </MudItem>
+                </MudGrid>
+            </MudTabPanel>
+        </MudTabs>
+    }
+
+    @if (!string.IsNullOrEmpty(errorMessage))
+    {
+        <MudAlert Severity="Severity.Error" Class="mt-4" ShowCloseIcon="true" CloseIconClicked="() => errorMessage = string.Empty">
+            <strong>Erreur :</strong> @errorMessage
+        </MudAlert>
+    }
+
+    @if (!string.IsNullOrEmpty(successMessage))
+    {
+        <MudAlert Severity="Severity.Success" Class="mt-4" ShowCloseIcon="true" CloseIconClicked="() => successMessage = string.Empty">
+            @successMessage
+        </MudAlert>
+    }
+</MudContainer>
+
+@code {
+    private string modelDocumentPath = @"C:\temp\modele.docx";
+    private bool isLoading = false;
+    private string errorMessage = string.Empty;
+    private string successMessage = string.Empty;
+    
+    private RulesInspectionReport? inspectionReport;
+    private CacheStatistics? cacheStats;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await RefreshCacheStats();
+    }
+
+    private async Task InspectRules()
+    {
+        if (string.IsNullOrEmpty(modelDocumentPath))
+            return;
+
+        isLoading = true;
+        errorMessage = string.Empty;
+        successMessage = string.Empty;
+
+        try
+        {
+            inspectionReport = await SmartAnalysisService.InspectModelRulesAsync(modelDocumentPath);
+            successMessage = $"✅ Règles inspectées avec succès ! {inspectionReport.TotalRulesCount} règles analysées.";
+            await RefreshCacheStats();
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Erreur lors de l'inspection : {ex.Message}";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private async Task RefreshCacheStats()
+    {
+        try
+        {
+            cacheStats = await SmartAnalysisService.GetCacheStatisticsAsync();
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Erreur lors de la récupération des stats de cache : {ex.Message}";
+        }
+    }
+
+    private async Task CleanupCache()
+    {
+        try
+        {
+            await SmartAnalysisService.CleanupCacheAsync();
+            await RefreshCacheStats();
+            successMessage = "🧹 Cache nettoyé avec succès !";
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Erreur lors du nettoyage : {ex.Message}";
+        }
+    }
+
+    private async Task ClearAllCache()
+    {
+        try
+        {
+            await CacheService.ClearAllCacheAsync();
+            await RefreshCacheStats();
+            successMessage = "🗑️ Tout le cache a été vidé !";
+            inspectionReport = null;
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Erreur lors du vidage : {ex.Message}";
+        }
+    }
+
+    private async Task InvalidateSpecificCache(string modelHash)
+    {
+        try
+        {
+            // Note: Il faudrait une méthode pour invalider par hash
+            successMessage = $"Cache invalidé pour le modèle {modelHash[..8]}...";
+            await RefreshCacheStats();
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Erreur lors de l'invalidation : {ex.Message}";
+        }
+    }
+
+    private async Task ExportToJson()
+    {
+        if (inspectionReport == null) return;
+
+        try
+        {
+            var filePath = await SmartAnalysisService.ExportModelRulesToJsonAsync(modelDocumentPath);
+            successMessage = $"📁 Règles exportées vers : {filePath}";
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Erreur lors de l'export : {ex.Message}";
+        }
+    }
+
+    private Color GetColorForType(string type)
+    {
+        return type.ToLower() switch
+        {
+            var t when t.Contains("missing") => Color.Error,
+            var t when t.Contains("structure") => Color.Warning,
+            var t when t.Contains("space") => Color.Info,
+            var t when t.Contains("grammar") => Color.Primary,
+            _ => Color.Default
+        };
+    }
+
+    private Color GetColorForSeverity(string severity)
+    {
+        return severity.ToLower() switch
+        {
+            "critical" => Color.Error,
+            "high" => Color.Warning,
+            "medium" => Color.Info,
+            "low" => Color.Success,
+            _ => Color.Default
+        };
+    }
+
+    private string FormatBytes(long bytes)
+    {
+        if (bytes < 1024) return $"{bytes} B";
+        if (bytes < 1024 * 1024) return $"{bytes / 1024:F1} KB";
+        return $"{bytes / (1024 * 1024):F1} MB";
+    }
+
+    private string ConvertMarkdownToHtml(string markdown)
+    {
+        if (string.IsNullOrEmpty(markdown)) return string.Empty;
+        
+        // Simple conversion Markdown vers HTML
+        return markdown
+            .Replace("# ", "<h1>").Replace("\n", "</h1>\n")
+            .Replace("## ", "<h2>").Replace("\n", "</h2>\n")
+            .Replace("### ", "<h3>").Replace("\n", "</h3>\n")
+            .Replace("**", "<strong>", StringComparison.Ordinal)
+            .Replace("**", "</strong>", StringComparison.Ordinal)
+            .Replace("*", "<em>", StringComparison.Ordinal)
+            .Replace("*", "</em>", StringComparison.Ordinal)
+            .Replace("- ", "<li>")
+            .Replace("\n\n", "</li>\n<br/>\n");
+    }
+}

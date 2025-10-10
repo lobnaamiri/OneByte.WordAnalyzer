@@ -21,7 +21,7 @@ var llmProviderConfig = new LLMProviderConfiguration
     ActiveProvider = LLMProvider.Groq, // Changez vers Groq pour des performances ultra-rapides
     TimeoutSeconds = 30, // Plus rapide pour les services en ligne
     GlobalTemperature = 0.1f,
-    MaxTokens = 150,
+    MaxTokens = 2000, // Plus de tokens pour les règles complètes
     
     // Configuration Groq (GRATUIT et ultra-rapide)
     Groq = new GroqConfiguration
@@ -70,7 +70,11 @@ builder.Services.AddScoped<LLMAnalysisService>(); // Pour compatibilité
 builder.Services.AddScoped<FastLLMAnalysisService>();
 builder.Services.AddScoped<ModelRuleGeneratorService>();
 builder.Services.AddScoped<IntelligentModelAnalyzerService>();
+builder.Services.AddScoped<MissingContentDetectorService>();
+builder.Services.AddScoped<IntelligentRulesCacheService>();
+builder.Services.AddScoped<RulesInspectorService>();
 builder.Services.AddScoped<SmartDocumentAnalysisService>();
+builder.Services.AddScoped<ComprehensiveDocumentAnalysisService>();
 builder.Services.AddScoped<DocumentAnalyzer>();
 builder.Services.AddScoped<WordAnalyzerService>();
 

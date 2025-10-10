@@ -186,18 +186,25 @@ namespace OneByte.WordAnalyzer.Services
         /// </summary>
         private string BuildOptimizedAnalysisPrompt(string text)
         {
-            return $@"ANALYSE RAPIDE de ce texte français :
+            return $@"ANALYSE COMPLÈTE de ce texte français :
 
 {text}
 
-TROUVE : erreurs grammaire, espaces multiples, style, crochets [], répétitions.
+TROUVE TOUS LES PROBLÈMES :
+1. ERREURS D'ORTHOGRAPHE (mots inexistants, fautes de frappe)
+2. ERREURS DE GRAMMAIRE 
+3. ESPACES MULTIPLES OU INUTILES
+4. PROBLÈMES DE STYLE
+5. USAGE INCORRECT DES CROCHETS []
+6. RÉPÉTITIONS
+7. MOTS MAL FORMÉS ou INVENTAIRES
 
-Pour chaque problème :
+Pour CHAQUE erreur :
 ANOMALIE_START
 TYPE: Style|Repetition|Clarity|AdvancedGrammar|ExtraSpaces|SpecialCharacters
-DESCRIPTION: [court]
-ORIGINAL: [erreur]
-SUGGESTION: [fix]
+DESCRIPTION: [description précise du problème]
+ORIGINAL: [texte erroné exact]
+SUGGESTION: [correction suggérée]
 EXPLICATION: [bref]
 CONFIANCE: [0-100]
 ANOMALIE_END
