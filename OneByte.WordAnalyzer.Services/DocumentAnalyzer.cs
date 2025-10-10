@@ -20,11 +20,8 @@ namespace OneByte.WordAnalyzer.Services
         // Regex pour détecter [●] isolé (pas dans du texte normal)
         private static readonly Regex IsolatedBulletSymbolRe = new(@"^\s*\[●\]\s*$", RegexOptions.Compiled);
 
-        private readonly LLMAnalysisService? _llmService;
-        
-        public DocumentAnalyzer(LLMAnalysisService? llmService = null)
+        public DocumentAnalyzer()
         {
-            _llmService = llmService;
         }
 
         public async Task<DocumentAnalysis> AnalyzeDocumentAsync(string inputPath, DocumentAnalysisRules rules)
@@ -235,20 +232,7 @@ namespace OneByte.WordAnalyzer.Services
             }
 
 
-            // Analyse LLM complémentaire
-            if (_llmService != null && paragraphsForLLM.Any())
-            {
-                try
-                {
-                    var llmAnomalies = await _llmService.AnalyzeParagraphsAsync(paragraphsForLLM);
-                    anomalies.AddRange(llmAnomalies);
-                }
-                catch (Exception ex)
-                {
-                    // Log l'erreur mais continue sans l'analyse LLM
-                    System.Diagnostics.Debug.WriteLine($"Erreur analyse LLM: {ex.Message}");
-                }
-            }
+            // Analyse LLM désactivée - utiliser SmartDocumentAnalysisService pour l'IA
 
             // Consolider les anomalies
             anomalies = ConsolidateAnomalies(anomalies);
@@ -391,7 +375,7 @@ namespace OneByte.WordAnalyzer.Services
 
         private List<Anomaly> ConsolidateAnomalies(List<Anomaly> anomalies)
         {
-            // Logique de consolidation pour éviter les doublons
+            // Phase 1: Logique de consolidation pour éviter les doublons
             var textRuleFontKeys = new HashSet<(int?, int?)>();
             var textRuleSizeKeys = new HashSet<(int?, int?)>();
 
@@ -410,7 +394,7 @@ namespace OneByte.WordAnalyzer.Services
                 }
             }
 
-            // Filtrer les anomalies selon les priorités
+            // Phase 2: Filtrer les anomalies selon les priorités
             var filtered = new List<Anomaly>();
             var seenExact = new HashSet<string>();
 
@@ -442,7 +426,76 @@ namespace OneByte.WordAnalyzer.Services
                 filtered.Add(anomaly);
             }
 
-            return filtered;
+            // Phase 3: Regrouper les anomalies par paragraphe et type pour éviter les doublons de même erreur
+            return GroupAnomaliesByParagraphAndType(filtered);
+        }
+
+        /// <summary>
+        /// Regroupe les anomalies de même type au niveau du paragraphe pour éviter les doublons.
+        /// Si un paragraphe a plusieurs runs avec la même erreur, n'afficher qu'une seule anomalie.
+        /// </summary>
+        private List<Anomaly> GroupAnomaliesByParagraphAndType(List<Anomaly> anomalies)
+        {
+            var grouped = new List<Anomaly>();
+            var seenParagraphTypes = new HashSet<string>();
+            
+            // Types d'anomalies qui doivent être regroupées par paragraphe
+            var paragraphLevelTypes = new HashSet<string>
+            {
+                "font_name", "font_size", "text_rule_font_name", "text_rule_font_size", 
+                "text_rule_bold", "text_rule_underline", "acceptation_président_font",
+                "acceptation_président_size", "acceptation_directeur_font", "acceptation_directeur_size",
+                "presecdir_font", "presecdir_size", "lesadmin_font", "lesadmin_size",
+                "signaturelines_font", "signaturelines_size"
+            };
+
+            // Grouper d'abord par paragraphe et type
+            var groupedByParagraph = anomalies
+                .Where(a => paragraphLevelTypes.Contains(a.Type) && a.Paragraph.HasValue)
+                .GroupBy(a => new { Paragraph = a.Paragraph.Value, Type = a.Type })
+                .ToList();
+
+            // Pour chaque groupe, créer une seule anomalie consolidée
+            foreach (var group in groupedByParagraph)
+            {
+                var key = $"{group.Key.Paragraph}|{group.Key.Type}";
+                if (seenParagraphTypes.Contains(key))
+                    continue;
+                    
+                seenParagraphTypes.Add(key);
+                
+                var firstAnomaly = group.First();
+                var runCount = group.Count();
+                
+                // Créer une anomalie consolidée au niveau du paragraphe (sans spécifier de run)
+                var consolidatedAnomaly = new Anomaly
+                {
+                    Type = firstAnomaly.Type,
+                    Paragraph = firstAnomaly.Paragraph,
+                    Run = null, // Pas de run spécifique car c'est consolidé
+                    Message = runCount > 1 
+                        ? $"{firstAnomaly.Message} (détecté dans {runCount} éléments de ce paragraphe)"
+                        : firstAnomaly.Message,
+                    Suggestion = firstAnomaly.Suggestion,
+                    Value = firstAnomaly.Value,
+                    Expected = firstAnomaly.Expected,
+                    ValuePt = firstAnomaly.ValuePt,
+                    AllowedPt = firstAnomaly.AllowedPt,
+                    ExpectedText = firstAnomaly.ExpectedText,
+                    ParagraphText = firstAnomaly.ParagraphText,
+                    RunText = runCount > 1 ? $"[{runCount} éléments concernés]" : firstAnomaly.RunText,
+                    TextContext = firstAnomaly.TextContext,
+                    Allowed = firstAnomaly.Allowed
+                };
+                
+                grouped.Add(consolidatedAnomaly);
+            }
+
+            // Ajouter les autres types d'anomalies qui ne doivent pas être regroupées
+            var otherAnomalies = anomalies.Where(a => !paragraphLevelTypes.Contains(a.Type)).ToList();
+            grouped.AddRange(otherAnomalies);
+
+            return grouped.OrderBy(a => a.Paragraph).ThenBy(a => a.Run).ToList();
         }
 
         // Méthodes utilitaires similaires à ModelReader

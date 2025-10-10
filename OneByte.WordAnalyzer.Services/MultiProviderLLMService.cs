@@ -13,13 +13,13 @@ namespace OneByte.WordAnalyzer.Services
         private readonly LLMProviderConfiguration _config;
         private readonly HttpClient _httpClient;
         private readonly ILogger<MultiProviderLLMService> _logger;
-        private readonly LLMCacheService _cacheService;
+    private readonly IntelligentRulesCacheService _cacheService;
 
         public MultiProviderLLMService(
             LLMProviderConfiguration config,
             HttpClient httpClient,
             ILogger<MultiProviderLLMService> logger,
-            LLMCacheService cacheService)
+            IntelligentRulesCacheService cacheService)
         {
             _config = config;
             _httpClient = httpClient;
@@ -32,13 +32,7 @@ namespace OneByte.WordAnalyzer.Services
         /// </summary>
         public async Task<string> GenerateAsync(string prompt)
         {
-            // Vérifier le cache d'abord
-            var cachedResponse = _cacheService.GetCachedAnalysis(prompt);
-            if (cachedResponse != null && cachedResponse.Any())
-            {
-                _logger.LogInformation("Réponse récupérée depuis le cache pour le provider {Provider}", _config.ActiveProvider);
-                return cachedResponse.First().SuggestedText;
-            }
+            // Note: Cache géré par IntelligentRulesCacheService pour les règles modèle
 
             try
             {
@@ -59,11 +53,7 @@ namespace OneByte.WordAnalyzer.Services
                 _logger.LogInformation("Réponse {Provider} générée en {Duration}ms", 
                     _config.ActiveProvider, duration.TotalMilliseconds);
 
-                // Mettre en cache
-                _cacheService.CacheAnalysis(prompt, new List<LLMAnomaly> 
-                { 
-                    new() { SuggestedText = response } 
-                });
+                // Note: Cache géré par IntelligentRulesCacheService pour les règles modèle
 
                 return response;
             }
@@ -259,15 +249,13 @@ namespace OneByte.WordAnalyzer.Services
         {
             var request = new OllamaGenerateRequest
             {
-                Model = _config.Ollama.ModelName,
-                Prompt = prompt,
-                Stream = false,
-                Options = new OllamaOptions
+                model = _config.Ollama.ModelName,
+                prompt = prompt,
+                stream = false,
+                options = new OllamaOptions
                 {
-                    Temperature = _config.Ollama.Temperature,
-                    NumPredict = _config.Ollama.MaxTokens,
-                    TopK = 5,
-                    TopP = 0.3f
+                    temperature = _config.Ollama.Temperature,
+                    num_predict = _config.Ollama.MaxTokens
                 }
             };
 
@@ -280,7 +268,7 @@ namespace OneByte.WordAnalyzer.Services
             var responseContent = await response.Content.ReadAsStringAsync();
             var ollamaResponse = JsonSerializer.Deserialize<OllamaGenerateResponse>(responseContent);
 
-            return ollamaResponse?.Response ?? string.Empty;
+            return ollamaResponse?.response ?? string.Empty;
         }
 
         #endregion

@@ -15,13 +15,6 @@ namespace OneByte.WordAnalyzer.Services
             _documentAnalyzer = documentAnalyzer;
         }
 
-        // Constructeur de compatibilité (déprécié)
-        [Obsolete("Utiliser le constructeur avec injection de dépendances")]
-        public WordAnalyzerService()
-        {
-            _modelReader = new ModelReader();
-            _documentAnalyzer = new DocumentAnalyzer();
-        }
 
         public async Task<ProcessingResult> ProcessDocumentAsync(string inputFilePath, string? modelFilePath = null)
         {
@@ -60,10 +53,6 @@ namespace OneByte.WordAnalyzer.Services
             }
         }
 
-        // MÉTHODE SUPPRIMÉE - Génération de rapport désactivée
-        // La génération de fichier Word de correction n'est plus supportée
-
-        // MÉTHODE SUPPRIMÉE - Génération de rapport désactivée
 
         public DocumentAnalysisRules ExtractRulesFromModel(string modelPath)
         {
@@ -81,37 +70,5 @@ namespace OneByte.WordAnalyzer.Services
             return await _documentAnalyzer.AnalyzeDocumentAsync(inputPath, rules);
         }
 
-        // Méthode GetDefaultRules() supprimée - Le fichier modèle est maintenant obligatoire
-
-        // MÉTHODE SUPPRIMÉE - Génération de rapport désactivée
-
-        public async Task<string> GetAnomaliesJsonAsync(string jsonPath)
-        {
-            if (string.IsNullOrEmpty(jsonPath) || !File.Exists(jsonPath))
-            {
-                throw new FileNotFoundException("Le fichier JSON des anomalies n'existe pas.");
-            }
-
-            return await File.ReadAllTextAsync(jsonPath);
-        }
-
-        public void CleanupTempFiles(ProcessingResult result)
-        {
-            try
-            {
-                if (!string.IsNullOrEmpty(result.Report) && File.Exists(result.Report))
-                    File.Delete(result.Report);
-
-                if (!string.IsNullOrEmpty(result.AnomaliesJson) && File.Exists(result.AnomaliesJson))
-                    File.Delete(result.AnomaliesJson);
-
-                if (!string.IsNullOrEmpty(result.Corrected) && File.Exists(result.Corrected))
-                    File.Delete(result.Corrected);
-            }
-            catch
-            {
-                // Ignorer les erreurs de nettoyage
-            }
-        }
     }
 }

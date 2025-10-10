@@ -196,55 +196,6 @@
 
                 @if (analysisResult != null)
                 {
-                    <MudItem xs="12" md="12">
-                        <MudCard>
-                            <MudCardHeader>
-                                <CardHeaderContent>
-                                    <MudText Typo="Typo.h6">
-                                        <MudIcon Icon="Icons.Material.Filled.Analytics" Class="mr-2" />
-                                        Résumé de l'analyse
-                                    </MudText>
-                                </CardHeaderContent>
-                            </MudCardHeader>
-                            <MudCardContent>
-                                <MudGrid Spacing="2" Justify="Justify.Center">
-                                    <MudItem xs="6" Class="text-center">
-                                        <MudText Typo="Typo.h3" Color="Color.Primary">@analysisResult.AnalysisSummary.Total</MudText>
-                                        <MudText Typo="Typo.caption">Anomalies détectées</MudText>
-                                    </MudItem>
-                                    <MudItem xs="6" Class="text-center">
-                                        <MudText Typo="Typo.h3" Color="Color.Info">@analysisResult.AnalysisSummary.ByType.Count</MudText>
-                                        <MudText Typo="Typo.caption">Types d'anomalies</MudText>
-                                    </MudItem>
-                                </MudGrid>
-                            </MudCardContent>
-                        </MudCard>
-                    </MudItem>
-                    @*
-                    <MudItem xs="12" md="6">
-                        <MudCard>
-                            <MudCardHeader>
-                                <CardHeaderContent>
-                                    <MudText Typo="Typo.h6">
-                                        <MudIcon Icon="Icons.Material.Filled.Settings" Class="mr-2" />
-                                        Règles appliquées
-                                    </MudText>
-                                </CardHeaderContent>
-                            </MudCardHeader>
-                            <MudCardContent>
-                                <MudText Typo="Typo.caption">Police par défaut :</MudText>
-                                <MudText Typo="Typo.body1" Class="mb-2">
-                                    <strong>@(analysisResult.Rules.Defaults.FontName ?? "Non définie")</strong>
-                                </MudText>
-                                
-                                <MudText Typo="Typo.caption">Taille par défaut :</MudText>
-                                <MudText Typo="Typo.body1">
-                                    <strong>@(analysisResult.Rules.Defaults.FontSizePt?.ToString() ?? "Non définie") pt</strong>
-                                </MudText>
-                            </MudCardContent>
-                        </MudCard>
-                    </MudItem>
-                    *@
                     @if (analysisResult.Analysis?.Anomalies != null && analysisResult.Analysis.Anomalies.Count > 0)
                     {
                         <MudItem xs="12">
@@ -263,7 +214,6 @@
                                             <MudTh><MudText Typo="Typo.subtitle2">Type</MudText></MudTh>
                                             <MudTh><MudText Typo="Typo.subtitle2">Localisation</MudText></MudTh>
                                             <MudTh><MudText Typo="Typo.subtitle2">Description</MudText></MudTh>
-                                            <MudTh><MudText Typo="Typo.subtitle2">Suggestion</MudText></MudTh>
                                         </HeaderContent>
                                         <RowTemplate>
                                             <MudTd DataLabel="Type">
@@ -272,7 +222,19 @@
                                                     <MudChip T="string" Size="Size.Small" Color="@GetLLMAnomalyColor(llmAnomaly.LLMAnomalyType)">
                                                         <MudIcon Icon="Icons.Material.Filled.Psychology" Size="Size.Small" Class="mr-1" />
                                                         @FormatLLMAnomalyType(llmAnomaly.LLMAnomalyType)
+                                                        @if (llmAnomaly.IsFromModelRule)
+                                                        {
+                                                            <span style="font-size: 0.8em; opacity: 0.8;"> (règle modèle)</span>
+                                                        }
                                                     </MudChip>
+                                                    @if (!string.IsNullOrEmpty(llmAnomaly.ModelRuleDescription))
+                                                    {
+                                                        <br/>
+                                                        <MudText Typo="Typo.caption" Color="Color.Secondary">
+                                                            <MudIcon Icon="Icons.Material.Filled.AutoAwesome" Size="Size.Small" Class="mr-1" />
+                                                            @llmAnomaly.ModelRuleDescription
+                                                        </MudText>
+                                                    }
                                                 }
                                                 else
                                                 {
@@ -319,28 +281,12 @@
                                                     </MudText>
                                                 }
                                             </MudTd>
-                                            <MudTd DataLabel="Suggestion">
-                                                @if (!string.IsNullOrEmpty(context.Suggestion))
-                                                {
-                                                    <MudText Typo="Typo.body2" Color="Color.Success">
-                                                        <MudIcon Icon="Icons.Material.Filled.Lightbulb" Size="Size.Small" Class="mr-1" />
-                                                        @context.Suggestion
-                                                    </MudText>
-                                                }
-                                                @if (context is LLMAnomaly llmSuggestion && !string.IsNullOrEmpty(llmSuggestion.SuggestedText))
-                                                {
-                                                    <MudText Typo="Typo.caption" Color="Color.Success">
-                                                        IA : "@llmSuggestion.SuggestedText"
-                                                    </MudText>
-                                                }
-                                            </MudTd>
                                         </RowTemplate>
                                     </MudTable>
                                 </MudCardContent>
                             </MudCard>
                         </MudItem>
                     }
-                    @* Section 'Aucune anomalie détectée' supprimée - plus d'affichage quand pas d'anomalies *@
                 }
             </MudGrid>
         }
@@ -353,7 +299,6 @@
     private IBrowserFile? modelFile;
     private bool isProcessing = false;
     private string? errorMessage;
-    // reportBytes supprimé - Génération de rapport désactivée
     private ProcessingResult? analysisResult;
     
 

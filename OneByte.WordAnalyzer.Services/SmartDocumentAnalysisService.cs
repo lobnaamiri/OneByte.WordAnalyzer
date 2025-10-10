@@ -10,7 +10,7 @@ namespace OneByte.WordAnalyzer.Services
     {
         private readonly IntelligentModelAnalyzerService _intelligentAnalyzer;
         private readonly DocumentAnalyzer _documentAnalyzer;
-        private readonly LLMCacheService _cacheService;
+    private readonly IntelligentRulesCacheService _cacheService;
         private readonly MissingContentDetectorService _missingContentDetector;
         private readonly IntelligentRulesCacheService _intelligentCache;
         private readonly RulesInspectorService _rulesInspector;
@@ -19,7 +19,7 @@ namespace OneByte.WordAnalyzer.Services
         public SmartDocumentAnalysisService(
             IntelligentModelAnalyzerService intelligentAnalyzer,
             DocumentAnalyzer documentAnalyzer,
-            LLMCacheService cacheService,
+        IntelligentRulesCacheService cacheService,
             MissingContentDetectorService missingContentDetector,
             IntelligentRulesCacheService intelligentCache,
             RulesInspectorService rulesInspector,
